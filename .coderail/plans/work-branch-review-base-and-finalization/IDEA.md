@@ -1,6 +1,6 @@
 ---
 title: "Work branch review base and finalization"
-status: "ready"
+status: "archived"
 ---
 
 ## Intended outcome
