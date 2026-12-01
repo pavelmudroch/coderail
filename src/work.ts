@@ -331,7 +331,12 @@ async function remoteBranchTip(
     source: string,
     ref: string,
 ): Promise<string | undefined> {
-    const refs = await git(cwd, signal, ['ls-remote', '--refs', '--', source, ref]);
+    const refs = await git(
+        cwd,
+        signal,
+        ['ls-remote', '--refs', '--', source, ref],
+        'allow-stderr',
+    );
     return refs
         .split('\n')
         .map((entry) => entry.split('\t'))
