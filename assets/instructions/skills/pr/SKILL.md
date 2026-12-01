@@ -24,6 +24,7 @@ Publish the current work branch to GitHub and create or reuse a pull request aga
 - Use GitHub CLI (`gh`) or an available GitHub MCP integration to communicate with GitHub.
 - Do not merge, rebase or delete branches.
 - Do not modify repository files or existing commits.
+- Assume `cr verify` was run and passed.
 
 ## Completion
 
