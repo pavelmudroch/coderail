@@ -2,10 +2,11 @@
 id: "0065"
 slug: "keep-work-review-ranges-and-pull-requests-based-on-main"
 title: "Keep work review ranges and pull requests based on main"
-status: "open"
+status: "closed"
 created_at: "2026-12-01T11:28:20.310Z"
-updated_at: "2026-12-01T11:28:20.310Z"
+updated_at: "2026-12-01T11:38:55.239Z"
 dependencies: []
+reason: "done"
 ---
 
 # Keep work review ranges and pull requests based on main
@@ -14,10 +15,10 @@ Use `main` as the shared target for work status and pull requests so publishing 
 
 ## Tasks
 
-1. [ ] Cover review comparisons and work start in temporary repositories
-2. [ ] Resolve the work review base independently of tracking
-3. [ ] Require local main when starting work
-4. [ ] Target main in the PR skill and document the workflow
+1. [x] Cover review comparisons and work start in temporary repositories
+2. [x] Resolve the work review base independently of tracking
+3. [x] Require local main when starting work
+4. [x] Target main in the PR skill and document the workflow
 
 ## Task details
 
@@ -71,6 +72,16 @@ Expected outcome:
 Validation:
 
 - Review the PR skill's target, publishing, and reuse steps against the tracking scenarios covered in task 1.
+
+## Review findings
+
+- Require an exact `refs/heads/main` result before publishing. The ref pattern in
+  `git ls-remote --exit-code origin refs/heads/main` also matches ref tails. In a
+  fixture with branches `other` and `topic/refs/heads/main`, it exited successfully
+  and returned only `refs/heads/topic/refs/heads/main`.
+- Update the work instructions in `README.md` and `docs/AUTOMATION.md` to match
+  the required local `main` start, the review base independent of tracking, and
+  the explicit `main` PR target.
 
 ## References
 

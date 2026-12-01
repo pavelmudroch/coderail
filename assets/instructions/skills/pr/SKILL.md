@@ -1,24 +1,23 @@
 ---
 name: pr
-description: Publish the current work branch and create or update a GitHub pull request against its base branch.
+description: Publish the current work branch and create or reuse a GitHub pull request against main.
 disable-model-invocation: true
 ---
 
 ## Goal
 
-Publish the current work branch to GitHub and create or reuse a pull request against its base branch, preserving the existing commit history.
+Publish the current work branch to GitHub and create or reuse a pull request against `main`, preserving the existing commit history.
 
 ## Boundary
 
 - Invoke `cr work` to determine the current work context.
-- Require an active work branch with a valid local upstream.
+- Require an active work branch.
 - Require a clean working tree.
-- Resolve the pull request target branch from the configured upstream.
-- Verify that the corresponding remote target branch exists.
-- Push the work branch to `origin` without modifying its upstream configuration or force-pushing.
-- Check whether an open pull request already exists for the work branch and target branch.
+- Use the GitHub repository configured as `origin`. Run `git ls-remote --exit-code origin refs/heads/main` and require both a successful exit and an output row whose second tab-separated field is exactly `refs/heads/main` before publishing.
+- Push the current work branch to the matching branch on `origin` with `git push origin HEAD:refs/heads/<work-branch>` to preserve its upstream configuration.
+- Check whether an open pull request already exists with the published work branch as the head and `main` as the base. With GitHub CLI, use `gh pr list --repo <origin-repository> --state open --head <work-branch> --base main`.
 - Reuse the existing pull request if available.
-- Otherwise, create a new pull request.
+- Otherwise, create a pull request with those same branches. With GitHub CLI, use `gh pr create --repo <origin-repository> --head <work-branch> --base main`.
 - Derive the pull request title and description from the complete work scope, not only the latest orchestration or commit.
 - Summarize implemented changes, relevant design decisions and verification results.
 - Use GitHub CLI (`gh`) or an available GitHub MCP integration to communicate with GitHub.

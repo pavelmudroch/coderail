@@ -94,6 +94,7 @@ export class Work implements Command<WorkArguments> {
                 `Work: ${status.work ?? 'none'}`,
                 `Branch: ${status.branch ?? unavailable}`,
                 `Upstream: ${status.upstream ?? unavailable}`,
+                `Base ref: ${status.baseRef ?? unavailable}`,
                 `Base: ${base ?? unavailable}`,
                 `HEAD: ${head ?? unavailable}`,
                 `Review range: ${range}`,

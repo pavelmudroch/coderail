@@ -40,6 +40,7 @@ async function snapshot(cwd: string): Promise<string[]> {
         git(cwd, 'worktree', 'list', '--porcelain'),
         git(cwd, 'for-each-ref'),
         git(cwd, 'config', '--local', '--list'),
+        git(cwd, 'status', '--porcelain=v1', '--branch'),
     ]);
 }
 
@@ -51,7 +52,7 @@ async function expectRejected(cwd: string, name: string, message: string): Promi
     expect(await snapshot(cwd)).toEqual(before);
 }
 
-Deno.test('work start from a nested directory tracks the exact local branch', async () => {
+Deno.test('work start from a nested directory tracks the exact local main ref', async () => {
     const root = await Deno.makeTempDir();
     try {
         const repo = join(root, 'repo');
@@ -91,11 +92,12 @@ Deno.test('work start from a nested directory tracks the exact local branch', as
             work: 'internal-archive-history',
             branch,
             upstream: 'heads/main',
+            baseRef: 'main',
             baseCommit: tip,
             headCommit: tip,
             reviewRange: `${tip}..${tip}`,
         });
-        await expectRejected(repo, 'nested work', 'already on a work branch');
+        await expectRejected(repo, 'nested work', 'git switch main');
         await git(repo, 'switch', 'main');
         await expectRejected(repo, 'Internal Archive History', `Branch "${branch}" already exists`);
     } finally {
@@ -108,12 +110,21 @@ Deno.test('work start rejects invalid source and destination refs before switchi
     try {
         await git(root, 'init', '--initial-branch=main');
         await expectRejected(root, 'topic', 'at least one commit');
+        const tracked = join(root, 'tracked');
+        await Deno.writeTextFile(tracked, 'main');
+        await git(root, 'add', 'tracked');
         await commit(root, 'initial');
         await expectRejected(root, '/ ! /', 'empty slug');
         await git(root, 'branch', 'coderail/work/topic');
         await expectRejected(root, 'topic', 'already exists');
+        await git(root, 'switch', '-c', 'other');
+        await Deno.writeTextFile(tracked, 'other');
+        await git(root, 'add', 'tracked');
+        await commit(root, 'advance other branch');
+        await expectRejected(root, 'new topic', 'git switch main');
+        expect(await Deno.readTextFile(tracked)).toBe('other');
         await git(root, 'switch', '--detach');
-        await expectRejected(root, 'topic', 'current local branch');
+        await expectRejected(root, 'topic', 'git switch main');
     } finally {
         await Deno.remove(root, { recursive: true });
     }

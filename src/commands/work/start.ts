@@ -49,7 +49,7 @@ export class Start implements Command<StartArguments> {
             'Usage:',
             '  cr work start [--help] <work-name>',
             '',
-            '  Create and switch to a work branch that tracks the current local branch.',
+            '  Create and switch to a work branch from a clean local main checkout.',
             '',
             'Options:',
             '  -h, --help           Show this help message and exit.',

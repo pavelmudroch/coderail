@@ -4,12 +4,14 @@ export type WorkStatus = {
     work: string | null;
     branch: string | null;
     upstream: string | null;
+    baseRef: string | null;
     baseCommit: string | null;
     headCommit: string | null;
     reviewRange: string | null;
 };
 
 const workPrefix = 'coderail/work/';
+const mainBranchRef = 'refs/heads/main';
 const decoder = new TextDecoder();
 
 async function git(
@@ -106,29 +108,48 @@ export async function getWorkStatus(cwd: string, signal: AbortSignal): Promise<W
     const upstream =
         branchRef === null ? null : await getUpstream(cwd, signal, branchRef, headCommit);
 
+    const comparisonRefs =
+        work !== null
+            ? ([
+                  ['origin/main', 'refs/remotes/origin/main'],
+                  ['main', mainBranchRef],
+              ] as const)
+            : headCommit !== null && upstream !== null
+              ? ([[upstream, '@{upstream}']] as const)
+              : [];
+    let baseRef = null;
     let baseCommit = null;
-    let reviewRange = null;
-    if (headCommit !== null && upstream !== null) {
-        const upstreamCommit = await git(
+    for (const [name, ref] of comparisonRefs) {
+        if (
+            work !== null &&
+            (await git(cwd, signal, ['show-ref', '--verify', '--quiet', ref], 'allow-missing')) ===
+                null
+        ) {
+            continue;
+        }
+        const comparisonCommit = await git(
             cwd,
             signal,
-            ['rev-parse', '--verify', '--quiet', '@{upstream}^{commit}'],
+            ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`],
             'allow-missing',
         );
-        if (upstreamCommit !== null) {
+        if (comparisonCommit === null) {
+            continue;
+        }
+        baseRef = name;
+        if (headCommit !== null) {
             baseCommit = await git(
                 cwd,
                 signal,
-                ['merge-base', upstreamCommit, headCommit],
+                ['merge-base', comparisonCommit, headCommit],
                 'allow-missing',
             );
-            if (baseCommit !== null) {
-                reviewRange = `${baseCommit}..${headCommit}`;
-            }
         }
+        break;
     }
 
-    return { work, branch, upstream, baseCommit, headCommit, reviewRange };
+    const reviewRange = baseCommit === null ? null : `${baseCommit}..${headCommit}`;
+    return { work, branch, upstream, baseRef, baseCommit, headCommit, reviewRange };
 }
 
 export async function startWork(
@@ -143,11 +164,8 @@ export async function startWork(
     }
 
     const branchRef = await git(cwd, signal, ['symbolic-ref', '--quiet', 'HEAD'], 'allow-missing');
-    if (branchRef === null) {
-        throw new Error('Starting work requires a current local branch.');
-    }
-    if (isWorkBranch(branchRef.slice('refs/heads/'.length))) {
-        throw new Error('Cannot start work while already on a work branch.');
+    if (branchRef !== mainBranchRef) {
+        throw new Error('Starting work requires local main. Run "git switch main" first.');
     }
     const head = await git(
         cwd,

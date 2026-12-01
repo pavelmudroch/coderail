@@ -47,12 +47,14 @@ async function expectedStatus(
 ): Promise<Record<string, string | null>> {
     const branch = await git(cwd, 'branch', '--show-current');
     const upstream = await git(cwd, 'rev-parse', '--abbrev-ref', '@{upstream}');
+    const baseRef = work === null ? upstream : 'main';
     const headCommit = await git(cwd, 'rev-parse', 'HEAD');
-    const baseCommit = await git(cwd, 'merge-base', upstream, 'HEAD');
+    const baseCommit = await git(cwd, 'merge-base', baseRef, 'HEAD');
     return {
         work,
         branch,
         upstream,
+        baseRef,
         baseCommit,
         headCommit,
         reviewRange: `${baseCommit}..${headCommit}`,
@@ -110,6 +112,7 @@ Deno.test(
                     'Work: feature/nested',
                     'Branch: coderail/work/feature/nested',
                     'Upstream: main',
+                    'Base ref: main',
                     `Base: ${base}`,
                     `HEAD: ${head}`,
                     `Review range: ${base}..${head}`,
@@ -130,11 +133,86 @@ Deno.test(
     },
 );
 
+Deno.test(
+    'work status keeps the origin/main review range after publication and in a fresh clone',
+    async () => {
+        const root = await Deno.makeTempDir();
+        try {
+            const origin = join(root, 'origin');
+            const checkout = join(root, 'checkout');
+            const fresh = join(root, 'fresh');
+            await git(root, 'init', '--bare', '--initial-branch=main', origin);
+            await git(root, 'clone', origin, checkout);
+            await commit(checkout, 'main');
+            await git(checkout, 'push', 'origin', 'main');
+            const baseCommit = await git(checkout, 'rev-parse', 'refs/heads/main');
+            const branch = 'coderail/work/topic';
+            await git(checkout, 'switch', '-c', branch, '--track', 'main');
+            await commit(checkout, 'work change');
+            const headCommit = await git(checkout, 'rev-parse', 'HEAD');
+            const expected = {
+                work: 'topic',
+                branch,
+                upstream: 'main',
+                baseRef: 'origin/main',
+                baseCommit,
+                headCommit,
+                reviewRange: `${baseCommit}..${headCommit}`,
+            };
+            expect(await status(checkout)).toEqual(expected);
+            await git(checkout, 'push', 'origin', 'HEAD');
+            expect(await status(checkout)).toEqual(expected);
+
+            await git(checkout, 'push', '--set-upstream', 'origin', 'HEAD');
+            const upstream = `origin/${branch}`;
+            expect(await status(checkout)).toEqual({ ...expected, upstream });
+            await git(root, 'clone', '--branch', branch, origin, fresh);
+            const before = await snapshot(fresh);
+            expect(await status(fresh)).toEqual({ ...expected, upstream });
+            const base = await git(fresh, 'rev-parse', '--short', baseCommit);
+            const head = await git(fresh, 'rev-parse', '--short', headCommit);
+            const text = await cli(fresh, 'work');
+            expect(text).toMatchObject({ code: 0, stderr: '' });
+            expect(text.stdout.replaceAll('\x1b[0K', '')).toBe(
+                [
+                    'Work: topic',
+                    `Branch: ${branch}`,
+                    `Upstream: ${upstream}`,
+                    'Base ref: origin/main',
+                    `Base: ${base}`,
+                    `HEAD: ${head}`,
+                    `Review range: ${base}..${head}`,
+                    '',
+                ].join('\n'),
+            );
+            expect(await snapshot(fresh)).toEqual(before);
+
+            await git(fresh, 'update-ref', '-d', 'refs/remotes/origin/main');
+            expect(await status(fresh)).toEqual({
+                ...expected,
+                upstream,
+                baseRef: null,
+                baseCommit: null,
+                reviewRange: null,
+            });
+            const missing = await cli(fresh, 'work');
+            expect(missing).toMatchObject({ code: 0, stderr: '' });
+            expect(missing.stdout).toContain(`Upstream: ${upstream}`);
+            expect(missing.stdout).toContain('Base ref: unavailable');
+            expect(missing.stdout).toContain('Base: unavailable');
+            expect(missing.stdout).toContain('Review range: unavailable');
+        } finally {
+            await Deno.remove(root, { recursive: true });
+        }
+    },
+);
+
 Deno.test('work status handles unborn, missing, unrelated, and detached comparisons', async () => {
     const root = await Deno.makeTempDir();
     const absent = {
         work: null,
         upstream: null,
+        baseRef: null,
         baseCommit: null,
         headCommit: null,
         reviewRange: null,
@@ -149,6 +227,7 @@ Deno.test('work status handles unborn, missing, unrelated, and detached comparis
                 'Work: none',
                 'Branch: main',
                 'Upstream: unavailable',
+                'Base ref: unavailable',
                 'Base: unavailable',
                 'HEAD: unavailable',
                 'Review range: unavailable',
@@ -174,7 +253,11 @@ Deno.test('work status handles unborn, missing, unrelated, and detached comparis
         await commit(root, 'unrelated');
         await git(root, 'switch', 'main');
         await git(root, 'branch', '--set-upstream-to=unrelated');
-        expect(await status(root)).toEqual({ ...main, upstream: 'unrelated' });
+        expect(await status(root)).toEqual({
+            ...main,
+            upstream: 'unrelated',
+            baseRef: 'unrelated',
+        });
 
         const linked = join(root, 'linked');
         await git(root, 'worktree', 'add', '--detach', linked, 'HEAD');
@@ -318,6 +401,7 @@ Deno.test('Work renders both status formats through the command contract', async
                 'Work: topic',
                 'Branch: coderail/work/topic',
                 'Upstream: main',
+                'Base ref: main',
                 `Base: ${base}`,
                 `HEAD: ${head}`,
                 `Review range: ${base}..${head}`,
@@ -333,6 +417,7 @@ Deno.test('Work renders both status formats through the command contract', async
                 'Work: none',
                 'Branch: unavailable',
                 'Upstream: unavailable',
+                'Base ref: unavailable',
                 'Base: unavailable',
                 `HEAD: ${head}`,
                 'Review range: unavailable',

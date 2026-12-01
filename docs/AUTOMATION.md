@@ -15,13 +15,13 @@ the user accepts the work.
 | --- | --- | --- |
 | Setup | Initialize the repository | Run `cr init` once per repository. |
 | Work management | Establish work context | Run `cr work` before starting a task. |
-| Work management | Start work | Run `cr work start <work-name>` for a substantial change. |
+| Work management | Start work | Run `cr work start <work-name>` from clean local `main` for a substantial change. |
 | Design | Explore | Build an idea tree with the agent. |
 | Design | Specify | Turn agreed ideas into specifications. |
 | Design | Plan | Create actionable tickets with dependencies and acceptance criteria. |
 | Implementation | Implement | Invoke orchestration. |
 | Acceptance | Review complete work | Review the work branch against its base. |
-| Acceptance | Publish | Push the work branch and create a pull request. |
+| Acceptance | Publish | Push the work branch and create a pull request against `main`. |
 | Acceptance | Accept | Review the pull request, merge, and clean up the branch. |
 
 ## 1. Initialize
@@ -35,13 +35,13 @@ agent instructions.
 ## 2. Establish work context
 
 The agent runs `cr work` before starting a new task and uses the current branch
-and upstream to decide how to proceed.
+and work name to decide how to proceed.
 
 - If already on a work branch, continue the existing work.
 - For a small, isolated change, working directly on the current branch is an
   option.
 - For a substantial change, run `cr work start <work-name>` from a clean local
-  branch. The new work branch tracks the branch it started from.
+  `main` checkout. The new work branch tracks local `main`.
 
 Ideally, start the work branch before exploring ideas so that any committed
 specifications and tickets are included in the work. See
@@ -91,8 +91,10 @@ check ticket state and the Git working tree and index before resuming.
 ## 5. Review complete work
 
 For aggregate review, run `cr work` to identify the committed comparison range
-from the merge base with the original branch through HEAD. The user and agent
-review that range together, focusing on the following areas.
+from the merge base through HEAD. Work branches compare with cached
+`origin/main` when available and local `main` otherwise, regardless of tracking
+upstream. The user and agent review that range together, focusing on the
+following areas.
 
 - Alignment with the original ideas and specifications.
 - Architectural consistency across tickets.
@@ -106,16 +108,16 @@ review as needed.
 
 ## 6. Publish and accept
 
-Publish the work branch with standard Git. This command preserves the local
-upstream used to calculate the review range.
+Use the PR skill to publish the work branch and create or reuse a pull request
+against `main`. To publish manually, run the following command and then open a
+pull request against `main`. This command preserves the configured upstream.
 
 ```sh
 git push origin HEAD
 ```
 
-Open a pull request against the branch the work started from. The user performs
-final acceptance through PR review, then the work is merged and the work branch
-is cleaned up.
+The user performs final acceptance through PR review, then the work is merged
+and the work branch is cleaned up.
 
 The user can also review and merge locally. Coderail uses Git for the work
 boundary and supports workflows with or without a remote provider.

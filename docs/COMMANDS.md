@@ -152,27 +152,28 @@ See [diagnosing setup problems](INSTALLATION.md#diagnosing-setup-problems).
 
 ## Review work
 
-Start from a local branch with at least one commit and a clean working tree.
+Start from local `main` with at least one commit and a clean working tree.
 Commit or stash staged, unstaged, and untracked changes, including changes in
 submodules. Ignored files can stay. Run the following commands to create work
 and inspect its review range.
 
 ```sh
+git switch main
 cr work start internal/archive-history
 cr work
 ```
 
 This switches to `coderail/work/internal-archive-history` and sets its
-upstream to the local branch you started from. Work names are lowercased,
+upstream to local `main`. Work names are lowercased,
 accents and unsupported punctuation are stripped, and spaces and slashes
 become hyphens. Start rejects names that normalize to an empty string or
 collide with an existing branch. To start another work branch, first switch
-to a regular branch.
+to `main`.
 
 Use Git to manage the branch. While on the work branch, `git push origin HEAD`
-publishes it while keeping the local upstream, and `git rebase '@{upstream}'`
-rebases it onto that upstream. To merge and delete it, switch back to the local
-branch you started from and run the commands below.
+publishes it while keeping the configured upstream. Pull requests target
+`main`. To merge and delete the branch locally, switch back to `main` and run
+the commands below.
 
 ```sh
 git merge coderail/work/internal-archive-history
@@ -180,25 +181,29 @@ git branch -d coderail/work/internal-archive-history
 ```
 
 Run `cr work` from a Git working tree to show the branch, its configured
-upstream, the merge base, HEAD, and the review range. The command works on
-regular branches too. For a branch named `coderail/work/<name>`, it also shows
-`<name>` as the work name. Both commands work without `cr init` and accept the
-global `--cwd <path>` option to select a checkout or a directory inside it.
+upstream, the comparison ref, the merge base, HEAD, and the review range. The
+command works on regular branches too. For a branch named
+`coderail/work/<name>`, it also shows `<name>` as the work name. Both commands
+work without `cr init` and accept the global `--cwd <path>` option to select a
+checkout or a directory inside it.
 
 Text output abbreviates commit IDs. `cr work --json` writes an object with
-`work`, `branch`, `upstream`, `baseCommit`, `headCommit`, and `reviewRange` to
-stdout, with full commit IDs and `null` for unavailable values.
+`work`, `branch`, `upstream`, `baseRef`, `baseCommit`, `headCommit`, and
+`reviewRange` to stdout, with full commit IDs and `null` for unavailable values.
 
-The review range covers committed changes from the merge base of HEAD and its
-upstream through HEAD. It uses local refs and stays the same when you edit or
-stage files. The range is unavailable with a detached HEAD, before the first
-commit, when the upstream is unset or missing locally, or when the histories
-have no common ancestor. Running `git push -u` can change the configured
-upstream and therefore the review range.
+The review range covers committed changes from the merge base of HEAD and
+`baseRef` through HEAD. On a work branch, `baseRef` is cached `origin/main`
+when available or local `main` otherwise. This comparison stays the same when
+`git push -u` changes the work branch's tracking upstream. Ordinary branches
+use their configured upstream when it resolves locally.
 
-Use `git diff '@{upstream}...HEAD'` to see the aggregate patch. To compare the
-reported endpoints directly, substitute the two commit IDs into
-`git diff <base> <head>`.
+Work status is read-only and uses locally available refs. The range is
+unavailable with a detached HEAD, before the first commit, when the comparison
+ref is unavailable, or when the histories have no common ancestor. Editing and
+staging files leaves the committed range unchanged.
+
+Substitute the two reported commit IDs into `git diff <base> <head>` to see
+the aggregate patch.
 
 ## Archive completed work
 
