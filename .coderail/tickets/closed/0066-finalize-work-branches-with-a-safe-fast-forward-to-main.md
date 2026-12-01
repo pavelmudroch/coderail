@@ -76,8 +76,9 @@ Validation:
 - With an authorized disposable GitHub repository and an existing open PR, run a successful direct fast-forward and confirm GitHub reports the PR as merged. Record the observed state and matching commit ID.
 
 The local bare-remote fixtures confirmed that the original work commit reached
-`main` under the same object ID. The live GitHub PR check remains unverified
-because an authorized disposable repository and open PR were unavailable.
+`main` under the same object ID. In a manual test, the user confirmed that
+GitHub marked the open PR as merged after the work was merged into `main` and
+`main` was pushed.
 
 ## Review findings
 

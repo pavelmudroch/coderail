@@ -86,3 +86,6 @@ divergent target history, rejected pushes, and a remote work branch advancing
 before cleanup. Verify that local main catches up safely, and that commits
 outside the result or a separate main worktree block the push. Check GitHub's
 PR state for a successful direct fast-forward when a PR already exists.
+
+In a manual test, the user confirmed that GitHub marked the open PR as merged
+after the work was merged into `main` and `main` was pushed.
