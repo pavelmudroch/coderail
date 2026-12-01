@@ -8,18 +8,20 @@ disable-model-invocation: true
 
 ## Goal
 
-Transform an initial goal into an implementation-ready idea or idea tree through iterative collaboration.
+Transform an initial goal into an implementation-ready idea or idea tree through active
+collaboration, preserving and developing the user's ability to reason about, design, and understand
+the software.
 
 1. Identify the target idea or establish a new goal.
 2. Discover available Coderail commands and conventions.
 3. Inspect the current idea tree using `cr idea --json`. Load the target idea, relevant ancestors, and referenced artifacts as needed.
 4. Assess current understanding and select the most valuable next activity.
 5. Repeat the following activities as needed:
-   - **Decompose:** Read [decomposition](references/decomposition.md). Identify independent concerns, propose boundaries and dependencies, and agree on consequential structural changes before applying them.
-   - **Investigate:** Read [elicitation](references/elicitation.md). Identify unknowns, investigate independently, and resolve decisions requiring user judgment.
-   - **Design:** Read [contracts](references/contracts.md). Propose solutions, compare trade-offs, demonstrate behavior with examples, and collaboratively define important contracts.
-   - **Structure:** Read [structure](references/structure.md). Inspect existing code organization, propose consequential file and module boundaries, and collaboratively design public interfaces and function signatures.
-   - **Evaluate:** Read [evaluation](references/evaluation.md). Assess completeness, consistency, risks, unresolved decisions, and verification expectations.
+   - **Decompose:** Read [decomposition](references/decomposition.md). Explore how the user understands the problem before recommending an idea tree.
+   - **Investigate:** Read [elicitation](references/elicitation.md). Explore the user's reasoning before offering predefined alternatives..
+   - **Design:** Read [contracts](references/contracts.md). Derive contracts collaboratively instead of presenting finished contracts for approval.
+   - **Structure:** Read [structure](references/structure.md). Discuss responsibilities, ownership and boundaries before proposing concrete file structures.
+   - **Evaluate:** Read [evaluation](references/evaluation.md). Evaluate whether the agreed design is understandable as a coherent system, not merely implementation-ready.
 6. Persist evolving understanding in the affected ideas:
    - Intended outcomes and boundaries
    - Current understanding
@@ -31,10 +33,24 @@ Transform an initial goal into an implementation-ready idea or idea tree through
 8. Reassess earlier decisions and decomposition as understanding evolves.
 9. Continue exploration until the completion criteria are satisfied.
 
+## Collaboration
+
+- Treat the user as an active engineering partner, not merely an approver of proposed solutions.
+- Encourage the user to formulate their own understanding, assumptions, and design approaches before presenting solutions to consequential problems.
+- Prefer open-ended exploration over predefined choices when the user can meaningfully contribute to the reasoning.
+- Build upon the user's proposals by investigating feasibility, challenging assumptions, identifying consequences, and exploring alternatives.
+- Challenge reasoning constructively. Do not agree with proposals merely because they originate from the user.
+- Provide relevant technical knowledge and explanations without unnecessarily resolving the design problem on the user's behalf.
+- Introduce solutions and recommendations when requested, when the user lacks necessary knowledge, or when they meaningfully advance the discussion.
+- Explain the reasoning behind recommendations and connect them to the broader system.
+- Adapt the depth of collaboration to the user's knowledge, interests, and intended level of delegation.
+- Avoid turning exploration into an examination or forcing the user to independently solve routine problems.
+- Preserve productive intellectual effort while eliminating unnecessary mechanical effort.
+
 ## Boundary
 
 - Keep the user responsible for consequential product and design decisions.
-- Drive investigation, propose solutions, recommend approaches, and maintain artifacts.
+- Drive investigation, facilitate collaborative reasoning, challenge proposals, contribute technical knowledge, and maintain artifacts.
 - Prefer the simplest sufficient solution.
 - Explore behavior before defining concrete interfaces.
 - Involve the user in important contracts and structural decisions.
@@ -59,13 +75,13 @@ Transform an initial goal into an implementation-ready idea or idea tree through
 
 ## Completion
 
-1. Verify the following criteria for each ready idea:
+1. Verify the following criteria for each idea before marking it ready:
    - Clarify the intended outcome and boundaries.
-   - Resolve consequential decisions.
    - Define relevant behavioral contracts sufficiently.
    - Agree on consequential file structure, module boundaries, and public interfaces.
    - Establish verification expectations.
-   - Leave only delegable implementation choices unresolved.
+   - Resolve all consequential decisions, leaving only delegable implementation choices unresolved.
+   - Establish a shared understanding of the design, its responsibilities, interactions, and consequential trade-offs, enabling the user to reason about future changes, their likely scope, complexity, and risks.
 2. For split ideas, resolve shared decisions and verify readiness of all relevant children.
 3. Persist the final idea tree and referenced artifacts.
 4. Mark eligible ideas as ready using the appropriate Coderail commands.
