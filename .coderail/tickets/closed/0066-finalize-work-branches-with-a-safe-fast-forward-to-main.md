@@ -2,11 +2,12 @@
 id: "0066"
 slug: "finalize-work-branches-with-a-safe-fast-forward-to-main"
 title: "Finalize work branches with a safe fast-forward to main"
-status: "open"
+status: "closed"
 created_at: "2026-12-01T11:28:23.892Z"
-updated_at: "2026-12-01T11:28:23.892Z"
+updated_at: "2026-12-01T12:00:49.309Z"
 dependencies:
   - "0065"
+reason: "done"
 ---
 
 # Finalize work branches with a safe fast-forward to main
@@ -15,10 +16,10 @@ Add `cr work merge` to publish a work branch's original commits to `main` and co
 
 ## Tasks
 
-1. [ ] Cover finalization with temporary Git repositories
-2. [ ] Validate and publish the main result
-3. [ ] Sync local main and clean up work branches safely
-4. [ ] Expose the merge command and document completion and recovery
+1. [x] Cover finalization with temporary Git repositories
+2. [x] Validate and publish the main result
+3. [x] Sync local main and clean up work branches safely
+4. [x] Expose the merge command and document completion and recovery
 
 ## Task details
 
@@ -73,6 +74,32 @@ Validation:
 
 - Exercise CLI dispatch and reporting against the temporary repositories in task 1.
 - With an authorized disposable GitHub repository and an existing open PR, run a successful direct fast-forward and confirm GitHub reports the PR as merged. Record the observed state and matching commit ID.
+
+The local bare-remote fixtures confirmed that the original work commit reached
+`main` under the same object ID. The live GitHub PR check remains unverified
+because an authorized disposable repository and open PR were unavailable.
+
+## Review findings
+
+- The worktree guard only sees the `branch` rows in `git worktree list`.
+  Git still reserves the source branch during an interactive rebase even
+  though the worktree is listed as detached. A linked worktree with a paused
+  rebase of `main` therefore allows the initial push, then causes
+  `git switch main` to fail. The same guard before local cleanup allows
+  `update-ref -d` to remove a work ref reserved by a linked worktree rebase.
+  Honor these reservations before publishing or deleting the ref. Add a
+  disposable-worktree regression proving remote main stays unchanged when
+  Git already considers local `main` in use.
+- If the post-push fetch fails or confirms that the work is absent from
+  `origin/main`, the CLI still opens with “was integrated into origin/main”
+  and prints the attempted commit. Report unconfirmed or missing integration
+  distinctly from confirmed integration with cleanup pending. Keep the
+  retained-branch recovery path and cover the distinction using the existing
+  remote rollback fixture or an equivalent CLI case.
+
+The linked-worktree regressions confirmed that reserved local refs are
+preserved. The rollback and missing-ref regressions confirmed that the
+command preserves both work refs and reports unconfirmed integration.
 
 ## References
 

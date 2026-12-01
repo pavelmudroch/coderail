@@ -170,20 +170,13 @@ become hyphens. Start rejects names that normalize to an empty string or
 collide with an existing branch. To start another work branch, first switch
 to `main`.
 
-Use Git to manage the branch. While on the work branch, `git push origin HEAD`
-publishes it while keeping the configured upstream. Pull requests target
-`main`. To merge and delete the branch locally, switch back to `main` and run
-the commands below.
-
-```sh
-git merge coderail/work/internal-archive-history
-git branch -d coderail/work/internal-archive-history
-```
+While on the work branch, `git push origin HEAD` publishes it while keeping its
+configured upstream. Pull requests target `main`.
 
 Run `cr work` from a Git working tree to show the branch, its configured
 upstream, the comparison ref, the merge base, HEAD, and the review range. The
 command works on regular branches too. For a branch named
-`coderail/work/<name>`, it also shows `<name>` as the work name. Both commands
+`coderail/work/<name>`, it also shows `<name>` as the work name. These commands
 work without `cr init` and accept the global `--cwd <path>` option to select a
 checkout or a directory inside it.
 
@@ -204,6 +197,24 @@ staging files leaves the committed range unchanged.
 
 Substitute the two reported commit IDs into `git diff <base> <head>` to see
 the aggregate patch.
+
+Run `cr work merge` from a clean work branch to publish its original commits
+to `origin/main` and finish the work. The command uses Git authentication and
+works with or without a pull request. The work tip must match the published
+work branch if one exists. The work tip must already be in the remote
+`main` history or be able to fast-forward it. Local `main` must exist, be
+able to fast-forward to the result, and be free of other worktree checkouts and
+in-progress Git operations that reserve it.
+Origin must have one push destination.
+
+The command leaves local `main` checked out at the published commit and removes
+the local work branch and any published work branch it observed. If the work
+has already landed, the command synchronizes local `main` and completes
+cleanup. A changed published work tip is preserved. If the command reports
+that the work was integrated with steps remaining, resolve the reported
+blocker, switch back to the retained work branch if needed, and run
+`cr work merge` again. If integration could not be confirmed, check the remote
+`main` tip before retrying from the retained work branch.
 
 ## Archive completed work
 

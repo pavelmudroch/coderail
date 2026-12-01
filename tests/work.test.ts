@@ -1,7 +1,7 @@
 import { expect } from '@std/expect';
-import { join } from '@std/path';
+import { dirname, join } from '@std/path';
 
-import { abbreviateWorkCommit, getWorkStatus, startWork } from '../src/work.ts';
+import { abbreviateWorkCommit, getWorkStatus, mergeWork, startWork } from '../src/work.ts';
 import { fixtureGit as git } from './archive/fixtures.ts';
 
 const signal = new AbortController().signal;
@@ -201,4 +201,474 @@ Deno.test('startWork validates the checkout and tracks local main', async () => 
     } finally {
         await Deno.remove(root, { recursive: true });
     }
+});
+
+const workBranch = 'coderail/work/topic';
+const workRef = `refs/heads/${workBranch}`;
+const mainRef = 'refs/heads/main';
+
+async function withMergeFixture(
+    run: (fixture: {
+        root: string;
+        checkout: string;
+        origin: string;
+        base: string;
+        work: string;
+    }) => Promise<void>,
+): Promise<void> {
+    const root = await Deno.makeTempDir();
+    try {
+        const origin = join(root, 'origin');
+        const checkout = join(root, 'checkout');
+        await git(root, 'init', '--bare', '--initial-branch=main', origin);
+        await git(root, 'clone', origin, checkout);
+        await git(origin, 'config', 'core.hooksPath', join(origin, 'hooks'));
+        const base = await commit(checkout, 'initial');
+        await git(checkout, 'push', 'origin', 'main');
+        expect(await startWork(checkout, 'topic', signal)).toBe(workBranch);
+        await Deno.mkdir(join(checkout, 'changes'));
+        await Deno.writeTextFile(join(checkout, 'changes', 'work.txt'), 'original work\n');
+        await git(checkout, 'add', 'changes/work.txt');
+        const work = await commit(checkout, 'work change');
+        await run({ root, checkout, origin, base, work });
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+}
+
+function tip(repo: string, ref: string): Promise<string> {
+    return git(repo, 'for-each-ref', '--format=%(objectname)', ref);
+}
+
+Deno.test('mergeWork publishes original commits and removes eligible work refs', async () => {
+    for (const published of [false, true]) {
+        await withMergeFixture(async ({ checkout, origin, work }) => {
+            if (published) {
+                await git(checkout, 'push', '-u', 'origin', 'HEAD');
+            } else {
+                const suffixRef = `refs/heads/another/${workRef}`;
+                await git(checkout, 'push', 'origin', `refs/heads/main:${suffixRef}`);
+                expect(await tip(origin, suffixRef)).not.toBe('');
+            }
+            expect(await mergeWork(join(checkout, 'changes'), signal)).toEqual({
+                branch: workBranch,
+                mainCommit: work,
+                complete: true,
+            });
+            expect(await git(checkout, 'symbolic-ref', 'HEAD')).toBe(mainRef);
+            expect(await Deno.readTextFile(join(checkout, 'changes', 'work.txt'))).toBe(
+                'original work\n',
+            );
+            expect(await tip(checkout, mainRef)).toBe(work);
+            expect(await tip(checkout, 'refs/remotes/origin/main')).toBe(work);
+            expect(await tip(origin, mainRef)).toBe(work);
+            expect(await tip(checkout, workRef)).toBe('');
+            expect(await tip(origin, workRef)).toBe('');
+            if (!published) {
+                expect(await tip(origin, `refs/heads/another/${workRef}`)).not.toBe('');
+            }
+        });
+    }
+});
+
+Deno.test('mergeWork catches up local main when origin already contains the work', async () => {
+    await withMergeFixture(async ({ checkout, origin, base, work }) => {
+        await git(checkout, 'push', 'origin', 'HEAD');
+        const nextMain = await commit(checkout, 'additional main change');
+        await git(checkout, 'push', 'origin', `${nextMain}:${mainRef}`);
+        await git(checkout, 'reset', '--hard', work);
+        expect(await tip(checkout, mainRef)).toBe(base);
+        expect(await mergeWork(checkout, signal)).toEqual({
+            branch: workBranch,
+            mainCommit: nextMain,
+            complete: true,
+        });
+        expect(await tip(origin, mainRef)).toBe(nextMain);
+        expect(await tip(checkout, mainRef)).toBe(nextMain);
+        expect(await git(checkout, 'symbolic-ref', 'HEAD')).toBe(mainRef);
+        expect(await tip(checkout, workRef)).toBe('');
+        expect(await tip(origin, workRef)).toBe('');
+    });
+});
+
+Deno.test('mergeWork rejects ineligible checkouts before publication', async () => {
+    await withMergeFixture(async ({ root, checkout, origin, base, work }) => {
+        await expect(mergeWork(root, signal)).rejects.toThrow('not a git repository');
+        await expect(mergeWork(origin, signal)).rejects.toThrow('requires a Git working tree');
+        await git(checkout, 'switch', 'main');
+        await expect(mergeWork(checkout, signal)).rejects.toThrow(
+            'checked-out coderail work branch',
+        );
+        expect(await git(checkout, 'symbolic-ref', 'HEAD')).toBe(mainRef);
+        await git(checkout, 'switch', '--detach');
+        await expect(mergeWork(checkout, signal)).rejects.toThrow(
+            'checked-out coderail work branch',
+        );
+        await git(checkout, 'switch', '--orphan', 'coderail/work/unborn');
+        await expect(mergeWork(checkout, signal)).rejects.toThrow('at least one commit');
+
+        await git(checkout, 'switch', workBranch);
+        const untracked = join(checkout, 'untracked.txt');
+        await Deno.writeTextFile(untracked, 'local content');
+        await expect(mergeWork(checkout, signal)).rejects.toThrow('clean working tree');
+        expect(await Deno.readTextFile(untracked)).toBe('local content');
+        await Deno.remove(untracked);
+
+        await git(checkout, 'update-ref', '-d', mainRef);
+        await git(checkout, 'tag', '--no-sign', 'refs/heads/main', base);
+        await expect(mergeWork(checkout, signal)).rejects.toThrow('requires a local main branch');
+        await git(checkout, 'update-ref', mainRef, base);
+        const mainWorktree = join(root, 'main-checkout');
+        await git(checkout, 'worktree', 'add', mainWorktree, 'main');
+        await expect(mergeWork(checkout, signal)).rejects.toThrow(
+            'checked out in another worktree',
+        );
+
+        expect(await git(checkout, 'symbolic-ref', 'HEAD')).toBe(workRef);
+        expect(await tip(checkout, workRef)).toBe(work);
+        expect(await tip(origin, mainRef)).toBe(base);
+    });
+});
+
+Deno.test({
+    name: 'mergeWork blocks publication while detached worktrees reserve main',
+    ignore: Deno.build.os === 'windows',
+    fn: async () => {
+        await withMergeFixture(async ({ root, checkout, origin, base, work }) => {
+            const result = await commit(checkout, 'second work change');
+            await git(checkout, 'update-ref', mainRef, work, base);
+            const linked = join(root, 'main-checkout');
+            await git(checkout, 'worktree', 'add', linked, 'main');
+            await expect(
+                git(linked, '-c', 'commit.gpgsign=false', 'rebase', '--exec', 'false', base),
+            ).rejects.toThrow('execution failed');
+            expect(await git(linked, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('HEAD');
+            await expect(mergeWork(checkout, signal)).rejects.toThrow(
+                'reserved by a Git operation',
+            );
+            expect(await tip(origin, mainRef)).toBe(base);
+            await git(linked, 'rebase', '--abort');
+
+            await git(linked, 'reset', '--hard', result);
+            await git(linked, 'bisect', 'start', result, base);
+            expect(await git(linked, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('HEAD');
+            await expect(mergeWork(checkout, signal)).rejects.toThrow(
+                'reserved by a Git operation',
+            );
+            expect(await tip(origin, mainRef)).toBe(base);
+            expect(await tip(checkout, workRef)).toBe(result);
+            expect(await git(checkout, 'symbolic-ref', 'HEAD')).toBe(workRef);
+            await git(linked, 'bisect', 'reset');
+            await git(linked, 'switch', '-c', 'another-rebase');
+            await expect(
+                git(
+                    linked,
+                    '-c',
+                    'commit.gpgsign=false',
+                    'rebase',
+                    '--update-refs',
+                    '--exec',
+                    'false',
+                    base,
+                ),
+            ).rejects.toThrow('execution failed');
+            await expect(mergeWork(checkout, signal)).rejects.toThrow(
+                'reserved by a Git operation',
+            );
+            expect(await tip(origin, mainRef)).toBe(base);
+            await git(linked, 'rebase', '--abort');
+            await git(linked, 'switch', '--detach');
+
+            const metadata = await git(linked, 'rev-parse', '--absolute-git-dir');
+            await Deno.writeTextFile(join(dirname(metadata), 'marker'), 'fixture marker');
+            const unreadableState = join(metadata, 'BISECT_START');
+            await Deno.mkdir(unreadableState);
+            await expect(mergeWork(checkout, signal)).rejects.toBeInstanceOf(
+                Deno.errors.IsADirectory,
+            );
+            expect(await tip(origin, mainRef)).toBe(base);
+            await Deno.remove(unreadableState);
+
+            expect(await mergeWork(checkout, signal)).toEqual({
+                branch: workBranch,
+                mainCommit: result,
+                complete: true,
+            });
+        });
+    },
+});
+
+Deno.test('mergeWork preserves refs on preflight and push failures', async () => {
+    await withMergeFixture(async ({ checkout, origin, base, work }) => {
+        await git(checkout, 'push', 'origin', `main:${workRef}`);
+        await expect(mergeWork(checkout, signal)).rejects.toThrow('differs from the local branch');
+        expect(await tip(origin, workRef)).toBe(base);
+        await git(checkout, 'push', 'origin', 'HEAD');
+
+        await git(checkout, 'switch', 'main');
+        const divergent = await commit(checkout, 'independent main change');
+        await git(checkout, 'switch', workBranch);
+        await expect(mergeWork(checkout, signal)).rejects.toThrow('Local main contains commits');
+        expect(await tip(checkout, mainRef)).toBe(divergent);
+        await git(checkout, 'push', 'origin', 'main');
+        await expect(mergeWork(checkout, signal)).rejects.toThrow(
+            'cannot fast-forward to the work tip',
+        );
+        expect(await tip(origin, mainRef)).toBe(divergent);
+        await git(checkout, 'push', '--force', 'origin', `${base}:${mainRef}`);
+        await git(checkout, 'update-ref', mainRef, base);
+
+        await git(origin, 'update-ref', '-d', mainRef);
+        await expect(mergeWork(checkout, signal)).rejects.toThrow("couldn't find remote ref");
+        expect(await tip(checkout, 'refs/remotes/origin/main')).toBe(base);
+        await git(origin, 'update-ref', mainRef, base);
+        await git(origin, 'config', 'receive.procReceiveRefs', 'refs/heads/main');
+        await expect(mergeWork(checkout, signal)).rejects.toThrow('Git push failed');
+        expect(await tip(origin, mainRef)).toBe(base);
+        expect(await tip(checkout, mainRef)).toBe(base);
+        expect(await tip(origin, workRef)).toBe(work);
+        expect(await tip(checkout, workRef)).toBe(work);
+        expect(await git(checkout, 'symbolic-ref', 'HEAD')).toBe(workRef);
+    });
+});
+
+Deno.test('mergeWork retains local work when another worktree still holds it', async () => {
+    await withMergeFixture(async ({ root, checkout, origin, work }) => {
+        await git(checkout, 'push', 'origin', 'HEAD');
+        const linked = join(root, 'work-checkout');
+        await git(checkout, 'worktree', 'add', '--force', linked, workBranch);
+        const partial = await mergeWork(checkout, signal);
+        expect(partial).toMatchObject({
+            branch: workBranch,
+            mainCommit: work,
+            complete: false,
+            remaining: 'remove the local work branch',
+            error: expect.any(Error),
+        });
+        expect(await tip(origin, mainRef)).toBe(work);
+        expect(await tip(checkout, mainRef)).toBe(work);
+        expect(await git(checkout, 'symbolic-ref', 'HEAD')).toBe(mainRef);
+        expect(await git(linked, 'symbolic-ref', 'HEAD')).toBe(workRef);
+        expect(await tip(checkout, workRef)).toBe(work);
+        expect(await tip(origin, workRef)).toBe('');
+        await git(checkout, 'worktree', 'remove', linked);
+        await git(checkout, 'switch', workBranch);
+        expect(await mergeWork(checkout, signal)).toEqual({
+            branch: workBranch,
+            mainCommit: work,
+            complete: true,
+        });
+    });
+});
+
+Deno.test({
+    name: 'mergeWork retains a local work ref reserved by a detached worktree rebase',
+    ignore: Deno.build.os === 'windows',
+    fn: async () => {
+        await withMergeFixture(async ({ root, checkout, origin, base, work }) => {
+            await git(checkout, 'push', 'origin', 'HEAD');
+            const linked = join(root, 'work-checkout');
+            await git(checkout, 'worktree', 'add', '--force', linked, workBranch);
+            await expect(
+                git(linked, '-c', 'commit.gpgsign=false', 'rebase', '--exec', 'false', base),
+            ).rejects.toThrow('execution failed');
+            expect(await git(linked, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('HEAD');
+            expect(await mergeWork(checkout, signal)).toMatchObject({
+                branch: workBranch,
+                mainCommit: work,
+                complete: false,
+                remaining: 'remove the local work branch',
+                error: expect.objectContaining({ message: expect.stringContaining('reserved') }),
+            });
+            expect(await tip(checkout, workRef)).toBe(work);
+            expect(await tip(origin, mainRef)).toBe(work);
+        });
+    },
+});
+
+Deno.test('mergeWork uses the push repository when origin has a different fetch URL', async () => {
+    await withMergeFixture(async ({ root, checkout, origin, base, work }) => {
+        const destination = join(root, 'push-origin');
+        await git(root, 'clone', '--bare', origin, destination);
+        await git(checkout, 'config', 'remote.origin.pushurl', destination);
+        await git(checkout, 'push', 'origin', 'HEAD');
+        expect(await tip(origin, workRef)).toBe('');
+        expect(await tip(destination, workRef)).toBe(work);
+        await git(checkout, 'config', '--add', 'remote.origin.pushurl', origin);
+        await expect(mergeWork(checkout, signal)).rejects.toThrow('a single push destination');
+        expect(await tip(destination, mainRef)).toBe(base);
+        await git(checkout, 'config', '--unset-all', 'remote.origin.pushurl');
+        await git(checkout, 'config', 'remote.origin.pushurl', destination);
+
+        const result = await mergeWork(checkout, signal);
+        expect(result).toEqual({ branch: workBranch, mainCommit: work, complete: true });
+        expect(await tip(origin, mainRef)).toBe(base);
+        expect(await tip(destination, mainRef)).toBe(work);
+        expect(await tip(destination, workRef)).toBe('');
+    });
+});
+
+Deno.test({
+    name: 'mergeWork preserves a concurrent remote work tip and can retry cleanup',
+    ignore: Deno.build.os === 'windows',
+    fn: async () => {
+        await withMergeFixture(async ({ checkout, origin, work }) => {
+            await git(checkout, 'push', 'origin', 'HEAD');
+            const concurrentWork = await commit(checkout, 'concurrent work change');
+            await git(checkout, 'push', 'origin', 'HEAD:refs/heads/concurrent');
+            await git(checkout, 'reset', '--hard', work);
+            const hook = join(origin, 'hooks', 'post-receive');
+            await Deno.writeTextFile(
+                hook,
+                [
+                    '#!/bin/sh',
+                    'while read -r old new ref; do',
+                    `  if [ "$ref" = "${mainRef}" ]; then`,
+                    `    git update-ref "${workRef}" "${concurrentWork}" "${work}" || exit 1`,
+                    '  fi',
+                    'done',
+                    '',
+                ].join('\n'),
+                { mode: 0o755 },
+            );
+
+            const partial = await mergeWork(checkout, signal);
+            expect(partial).toMatchObject({
+                branch: workBranch,
+                mainCommit: work,
+                complete: false,
+                remaining: 'remove the remote and local work branches',
+            });
+            expect(await tip(origin, mainRef)).toBe(work);
+            expect(await tip(checkout, mainRef)).toBe(work);
+            expect(await git(checkout, 'symbolic-ref', 'HEAD')).toBe(mainRef);
+            expect(await tip(origin, workRef)).toBe(concurrentWork);
+            expect(await tip(checkout, workRef)).toBe(work);
+
+            await git(checkout, 'switch', workBranch);
+            await expect(mergeWork(checkout, signal)).rejects.toThrow(
+                'differs from the local branch',
+            );
+            await git(origin, 'update-ref', workRef, work, concurrentWork);
+            const rejectMain = join(origin, 'hooks', 'update');
+            await Deno.writeTextFile(rejectMain, '#!/bin/sh\n[ "$1" != "refs/heads/main" ]\n', {
+                mode: 0o755,
+            });
+            expect(await mergeWork(checkout, signal)).toEqual({
+                branch: workBranch,
+                mainCommit: work,
+                complete: true,
+            });
+            expect(await tip(origin, workRef)).toBe('');
+            expect(await tip(checkout, workRef)).toBe('');
+        });
+    },
+});
+
+Deno.test({
+    name: 'mergeWork preserves a work branch first published during finalization',
+    ignore: Deno.build.os === 'windows',
+    fn: async () => {
+        await withMergeFixture(async ({ checkout, origin, work }) => {
+            const hook = join(origin, 'hooks', 'post-receive');
+            await Deno.writeTextFile(
+                hook,
+                [
+                    '#!/bin/sh',
+                    'while read -r old new ref; do',
+                    `  if [ "$ref" = "${mainRef}" ]; then`,
+                    `    git update-ref "${workRef}" "$new" || exit 1`,
+                    '  fi',
+                    'done',
+                    '',
+                ].join('\n'),
+                { mode: 0o755 },
+            );
+            expect(await mergeWork(checkout, signal)).toMatchObject({
+                branch: workBranch,
+                mainCommit: work,
+                complete: false,
+                remaining: 'remove the remote and local work branches',
+            });
+            expect(await tip(origin, workRef)).toBe(work);
+            expect(await tip(checkout, workRef)).toBe(work);
+            expect(await tip(origin, mainRef)).toBe(work);
+        });
+    },
+});
+
+Deno.test({
+    name: 'mergeWork preserves both work refs if remote main is rolled back or deleted before confirmation',
+    ignore: Deno.build.os === 'windows',
+    fn: async () => {
+        for (const rollback of [true, false]) {
+            await withMergeFixture(async ({ checkout, origin, base, work }) => {
+                await git(checkout, 'push', 'origin', 'HEAD');
+                const update = rollback
+                    ? `"${mainRef}" "${base}" "${work}"`
+                    : `-d "${mainRef}" "${work}"`;
+                await Deno.writeTextFile(
+                    join(origin, 'hooks', 'post-receive'),
+                    `#!/bin/sh\ngit update-ref ${update}\n`,
+                    { mode: 0o755 },
+                );
+                expect(await mergeWork(checkout, signal)).toMatchObject({
+                    branch: workBranch,
+                    mainCommit: null,
+                    complete: false,
+                    error: expect.objectContaining({
+                        message: expect.stringContaining(
+                            rollback
+                                ? 'The current origin/main tip does not contain the work tip.'
+                                : 'Git fetch failed',
+                        ),
+                    }),
+                });
+                expect(await git(checkout, 'symbolic-ref', 'HEAD')).toBe(workRef);
+                expect(await tip(origin, mainRef)).toBe(rollback ? base : '');
+                expect(await tip(origin, workRef)).toBe(work);
+                expect(await tip(checkout, workRef)).toBe(work);
+            });
+        }
+    },
+});
+
+Deno.test({
+    name: 'mergeWork preserves changes to local main during publication and checkout',
+    ignore: Deno.build.os === 'windows',
+    fn: async () => {
+        for (const phase of ['pre-push', 'post-merge']) {
+            await withMergeFixture(async ({ checkout, origin, base, work }) => {
+                await git(checkout, 'push', 'origin', 'HEAD');
+                const hooks = join(checkout, '.git', 'hooks');
+                await git(checkout, 'config', 'core.hooksPath', hooks);
+                const command =
+                    phase === 'pre-push'
+                        ? `git update-ref -d "${mainRef}" "${base}"`
+                        : `git update-ref "${mainRef}" "${base}" "${work}"`;
+                await Deno.writeTextFile(join(hooks, phase), `#!/bin/sh\n${command}\n`, {
+                    mode: 0o755,
+                });
+                expect(await mergeWork(checkout, signal)).toMatchObject({
+                    branch: workBranch,
+                    mainCommit: work,
+                    complete: false,
+                    remaining: 'synchronize local main and clean up the work branches',
+                    error: expect.objectContaining({
+                        message:
+                            phase === 'pre-push'
+                                ? 'Local main can no longer fast-forward to the published result.'
+                                : 'Local main did not reach the published result.',
+                    }),
+                });
+                expect(await git(checkout, 'symbolic-ref', 'HEAD')).toBe(
+                    phase === 'pre-push' ? workRef : mainRef,
+                );
+                expect(await tip(checkout, mainRef)).toBe(phase === 'pre-push' ? '' : base);
+                expect(await tip(origin, mainRef)).toBe(work);
+                expect(await tip(origin, workRef)).toBe(work);
+                expect(await tip(checkout, workRef)).toBe(work);
+            });
+        }
+    },
 });

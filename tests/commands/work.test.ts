@@ -2,6 +2,7 @@ import { expect } from '@std/expect';
 import { join } from '@std/path';
 
 import { Work } from '../../src/commands/work.ts';
+import { Merge } from '../../src/commands/work/merge.ts';
 import { Start } from '../../src/commands/work/start.ts';
 import { captureOutput } from '../log/helpers.ts';
 import { crOutput, git } from './archive/fixtures.ts';
@@ -280,6 +281,7 @@ Deno.test('work help and usage errors work outside a Git repository', async () =
             { args: ['work', '--help', '--bad'], usage: 'cr work [--help] [--json] [<command>]' },
             { args: ['work', '-h'], usage: 'cr work [--help] [--json] [<command>]' },
             { args: ['work', 'start', '-h'], usage: 'cr work start [--help] <work-name>' },
+            { args: ['work', 'merge', '-h'], usage: 'cr work merge [--help]' },
             {
                 args: ['work', '--', 'start', '--help'],
                 usage: 'cr work start [--help] <work-name>',
@@ -298,6 +300,10 @@ Deno.test('work help and usage errors work outside a Git repository', async () =
             { args: ['unknown'], message: 'Unknown work subcommand "unknown".' },
             {
                 args: ['--json', 'start'],
+                message: 'Option "--json" is available only for work status.',
+            },
+            {
+                args: ['--json', 'merge'],
                 message: 'Option "--json" is available only for work status.',
             },
             { args: ['start', '--json'], message: 'Unknown option "--json".' },
@@ -344,7 +350,7 @@ Deno.test('work status reports Git command failures', async () => {
     }
 });
 
-Deno.test('Work parses status options and forwards start arguments', () => {
+Deno.test('Work parses status options and forwards subcommand arguments', () => {
     const command = new Work();
     expect(command.requiresInit).toBe(false);
     const parsed = command.parseArguments(['--json', '--']);
@@ -366,6 +372,12 @@ Deno.test('Work parses status options and forwards start arguments', () => {
         });
         expect(command.getSubcommand(start)).toBeInstanceOf(Start);
     }
+    const merge = command.parseArguments(['merge', '-h']);
+    expect(merge).toEqual({
+        args: { help: false, json: false, command: 'merge' },
+        rest: ['-h'],
+    });
+    expect(command.getSubcommand(merge)).toBeInstanceOf(Merge);
 });
 
 Deno.test('Work renders both status formats through the command contract', async () => {

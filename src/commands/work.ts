@@ -3,6 +3,7 @@ import type { Command, ParsedArguments, RunContext } from '@commands';
 import { Log } from '@log';
 import { abbreviateWorkCommit, getWorkStatus } from '@work';
 
+import { Merge } from './work/merge.ts';
 import { Start } from './work/start.ts';
 
 type WorkArguments = {
@@ -59,6 +60,7 @@ export class Work implements Command<WorkArguments> {
             '',
             'Commands:',
             '  start                Create and switch to a work branch.',
+            '  merge                Fast-forward main and clean up the work branches.',
         ].join('\n');
     }
 
@@ -66,13 +68,13 @@ export class Work implements Command<WorkArguments> {
         if (args.command === undefined) {
             return undefined;
         }
-        if (args.command !== 'start') {
+        if (args.command !== 'start' && args.command !== 'merge') {
             Cli.raiseUsageError(`Unknown work subcommand "${args.command}".`, this);
         }
         if (args.json) {
             Cli.raiseUsageError('Option "--json" is available only for work status.', this);
         }
-        return new Start();
+        return args.command === 'start' ? new Start() : new Merge();
     }
 
     async run({ context, parsedArguments, signal }: RunContext<WorkArguments>): Promise<void> {
