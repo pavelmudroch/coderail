@@ -13,7 +13,14 @@ export type WorkStatus = {
 
 export type WorkMergeResult =
     | { branch: string; mainCommit: string; complete: true }
-    | { branch: string; mainCommit: string; complete: false; remaining: string; error: unknown }
+    | {
+          branch: string;
+          mainCommit: string;
+          complete: false;
+          remaining: string;
+          error: unknown;
+          localBranchDeleted?: true;
+      }
     | { branch: string; mainCommit: null; complete: false; error: unknown };
 
 const workPrefix = 'coderail/work/';
@@ -462,6 +469,32 @@ export async function mergeWork(directory: string, signal: AbortSignal): Promise
         await git(cwd, signal, ['update-ref', '--no-deref', '-d', workRef, workTip]);
     } catch (error) {
         return { branch, mainCommit, complete: false, remaining, error };
+    }
+
+    // update-ref leaves branch settings in place, so remove them after the guarded deletion.
+    const section = `branch.${branch}`;
+    try {
+        const keys = await git(
+            cwd,
+            signal,
+            ['config', '--local', '--name-only', '--get-regexp', '^branch\\.'],
+            'allow-missing',
+        );
+        if (keys?.split('\n').some((key) => key.slice(0, key.lastIndexOf('.')) === section)) {
+            if ((await branchTip(cwd, signal, workRef)) !== null) {
+                throw new Error('The local work branch was recreated during cleanup.');
+            }
+            await git(cwd, signal, ['config', '--local', '--remove-section', section]);
+        }
+    } catch (error) {
+        return {
+            branch,
+            mainCommit,
+            complete: false,
+            remaining: 'remove the local work branch configuration',
+            error,
+            localBranchDeleted: true,
+        };
     }
     return { branch, mainCommit, complete: true };
 }

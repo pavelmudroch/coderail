@@ -105,6 +105,41 @@ Deno.test('work merge reports outstanding cleanup and succeeds on retry', async 
     }
 });
 
+Deno.test('work merge reports configuration cleanup after deleting the local branch', async () => {
+    const root = await Deno.makeTempDir();
+    try {
+        const origin = join(root, 'origin');
+        const checkout = join(root, 'checkout');
+        await git(root, 'init', '--bare', '--initial-branch=main', origin);
+        await git(root, 'clone', origin, checkout);
+        await git(checkout, 'config', 'user.name', 'Coderail Tests');
+        await git(checkout, 'config', 'user.email', 'coderail@example.test');
+        await git(checkout, 'config', 'core.hooksPath', join(root, 'no-hooks'));
+        await git(checkout, 'commit', '--no-gpg-sign', '--allow-empty', '-m', 'Initial');
+        await git(checkout, 'push', 'origin', 'main');
+        const branch = 'coderail/work/topic';
+        const section = `branch.${branch}`;
+        await git(checkout, 'switch', '-c', branch, '--track=direct', 'main');
+        const lock = join(checkout, '.git', 'config.lock');
+        await Deno.writeTextFile(lock, '');
+
+        const partial = await cli(root, 'merge', '--cwd', checkout);
+        expect(partial).toMatchObject({ code: 1, stdout: '' });
+        expect(partial.stderr).toContain(
+            'Still to do: remove the local work branch configuration.',
+        );
+        expect(partial.stderr).toContain(`remove the local Git configuration section "${section}"`);
+        expect(partial.stderr).not.toContain('switch back to the retained work branch');
+        expect(await git(checkout, 'branch', '--show-current')).toBe('main');
+        expect(await git(checkout, 'for-each-ref', `refs/heads/${branch}`)).toBe('');
+        expect(await git(checkout, 'config', `${section}.merge`)).toBe('refs/heads/main');
+        await Deno.remove(lock);
+        await git(checkout, 'config', '--local', '--remove-section', section);
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
+
 Deno.test({
     name: 'work merge reports unconfirmed integration and retains work after remote rollback',
     ignore: Deno.build.os === 'windows',

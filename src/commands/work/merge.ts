@@ -53,10 +53,11 @@ export class Merge implements Command<MergeArguments> {
                 result.mainCommit === null
                     ? `Could not confirm integration of "${result.branch}" into origin/main. Check the remote main tip before retrying.`
                     : `Work "${result.branch}" was integrated into origin/main at ${result.mainCommit}. Still to do: ${result.remaining}.`;
-            throw new Error(
-                `${status} ${String(result.error)}\n` +
-                    'Resolve the blocker, switch back to the retained work branch if needed, and rerun "cr work merge".',
-            );
+            const recovery =
+                result.mainCommit !== null && result.localBranchDeleted
+                    ? `Resolve the blocker and remove the local Git configuration section "branch.${result.branch}" once the branch is absent.`
+                    : 'Resolve the blocker, switch back to the retained work branch if needed, and rerun "cr work merge".';
+            throw new Error(`${status} ${String(result.error)}\n${recovery}`);
         }
         Log.output(
             `Merged ${result.branch} into main at ${result.mainCommit} and cleaned up the work branches.`,

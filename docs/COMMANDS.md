@@ -208,13 +208,17 @@ in-progress Git operations that reserve it.
 Origin must have one push destination.
 
 The command leaves local `main` checked out at the published commit and removes
-the local work branch and any published work branch it observed. If the work
-has already landed, the command synchronizes local `main` and completes
+the local work branch, its repository-local Git configuration, and any published
+work branch it observed. If the work has already landed, the command
+synchronizes local `main` and completes
 cleanup. A changed published work tip is preserved. If the command reports
 that the work was integrated with steps remaining, resolve the reported
 blocker, switch back to the retained work branch if needed, and run
-`cr work merge` again. If integration could not be confirmed, check the remote
-`main` tip before retrying from the retained work branch.
+`cr work merge` again. If only configuration cleanup remains, resolve the blocker
+and run `git config --local --remove-section "branch.<work-branch>"` with the full
+work branch name once the branch is absent. If integration could not be
+confirmed, check the remote `main` tip before retrying from the retained work
+branch.
 
 ## Archive completed work
 

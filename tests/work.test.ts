@@ -243,6 +243,11 @@ function tip(repo: string, ref: string): Promise<string> {
 Deno.test('mergeWork publishes original commits and removes eligible work refs', async () => {
     for (const published of [false, true]) {
         await withMergeFixture(async ({ checkout, origin, work }) => {
+            const section = `branch.${workBranch}`;
+            await git(checkout, 'config', `${section}.pushRemote`, 'old-origin');
+            await git(checkout, 'config', `${section}.rebase`, 'true');
+            await git(checkout, 'config', `${section}.mergeOptions`, '--no-ff');
+            await git(checkout, 'config', `${section}.other.pushRemote`, 'different-origin');
             if (published) {
                 await git(checkout, 'push', '-u', 'origin', 'HEAD');
             } else {
@@ -264,9 +269,26 @@ Deno.test('mergeWork publishes original commits and removes eligible work refs',
             expect(await tip(origin, mainRef)).toBe(work);
             expect(await tip(checkout, workRef)).toBe('');
             expect(await tip(origin, workRef)).toBe('');
+            expect(
+                await git(
+                    checkout,
+                    'config',
+                    '--local',
+                    '--name-only',
+                    '--get-regexp',
+                    '^branch\\.',
+                ),
+            ).toEqual(
+                ['branch.main.remote', 'branch.main.merge', `${section}.other.pushremote`].join(
+                    '\n',
+                ),
+            );
             if (!published) {
                 expect(await tip(origin, `refs/heads/another/${workRef}`)).not.toBe('');
             }
+            expect(await startWork(checkout, 'topic', signal)).toBe(workBranch);
+            expect(await git(checkout, 'config', `${section}.remote`)).toBe('.');
+            expect(await git(checkout, 'config', `${section}.merge`)).toBe(mainRef);
         });
     }
 });
@@ -450,6 +472,7 @@ Deno.test('mergeWork retains local work when another worktree still holds it', a
         expect(await git(checkout, 'symbolic-ref', 'HEAD')).toBe(mainRef);
         expect(await git(linked, 'symbolic-ref', 'HEAD')).toBe(workRef);
         expect(await tip(checkout, workRef)).toBe(work);
+        expect(await git(checkout, 'config', `branch.${workBranch}.merge`)).toBe(mainRef);
         expect(await tip(origin, workRef)).toBe('');
         await git(checkout, 'worktree', 'remove', linked);
         await git(checkout, 'switch', workBranch);
@@ -459,6 +482,45 @@ Deno.test('mergeWork retains local work when another worktree still holds it', a
             complete: true,
         });
     });
+});
+
+Deno.test({
+    name: 'mergeWork preserves configuration if expected-tip deletion fails or the branch is recreated',
+    ignore: Deno.build.os === 'windows',
+    fn: async () => {
+        for (const recreate of [false, true]) {
+            await withMergeFixture(async ({ checkout, base, work }) => {
+                const hooks = join(checkout, '.git', 'hooks');
+                await git(checkout, 'config', 'core.hooksPath', hooks);
+                const hook = recreate ? 'reference-transaction' : 'post-merge';
+                const script = recreate
+                    ? `if [ "$1" = committed ]; then\n` +
+                      `    while read -r old new ref; do\n` +
+                      `        if [ "$ref" = "${workRef}" ] && [ "$old" = "${work}" ]; then\n` +
+                      `            git update-ref "${workRef}" "${base}"\n` +
+                      `        fi\n` +
+                      `    done\n` +
+                      `fi`
+                    : `git update-ref "${workRef}" "${base}" "${work}"`;
+                await Deno.writeTextFile(join(hooks, hook), `#!/bin/sh\n${script}\n`, {
+                    mode: 0o755,
+                });
+                expect(await mergeWork(checkout, signal)).toMatchObject({
+                    complete: false,
+                    remaining: recreate
+                        ? 'remove the local work branch configuration'
+                        : 'remove the local work branch',
+                    error: expect.objectContaining({
+                        message: expect.stringContaining(
+                            recreate ? 'was recreated' : 'Git update-ref failed',
+                        ),
+                    }),
+                });
+                expect(await tip(checkout, workRef)).toBe(base);
+                expect(await git(checkout, 'config', `branch.${workBranch}.merge`)).toBe(mainRef);
+            });
+        }
+    },
 });
 
 Deno.test({
