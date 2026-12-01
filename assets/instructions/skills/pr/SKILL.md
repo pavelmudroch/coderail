@@ -13,7 +13,7 @@ Publish the current work branch to GitHub and create or reuse a pull request aga
 - Invoke `cr work` to determine the current work context.
 - Require an active work branch.
 - Require a clean working tree.
-- Use the GitHub repository configured as `origin`. Run `git ls-remote --exit-code origin refs/heads/main` and require both a successful exit and an output row whose second tab-separated field is exactly `refs/heads/main` before publishing.
+- Resolve the push destination with `git remote get-url --push --all origin` and require exactly one destination pointing to a GitHub repository. Derive `<origin-repository>` from that destination and use it for all PR operations below. Run `git ls-remote --exit-code <push-destination> refs/heads/main` and require both a successful exit and an output row whose second tab-separated field is exactly `refs/heads/main` before publishing.
 - Push the current work branch to the matching branch on `origin` with `git push origin HEAD:refs/heads/<work-branch>` to preserve its upstream configuration.
 - Check whether an open pull request already exists with the published work branch as the head and `main` as the base. With GitHub CLI, use `gh pr list --repo <origin-repository> --state open --head <work-branch> --base main`.
 - Reuse the existing pull request if available.
