@@ -36,6 +36,13 @@ and report incomplete initialization with `cr init` guidance. They do not skip
 an incomplete nested project in favor of an initialized parent. Init remains
 available to repair it.
 
+At a Git worktree root, `cr init` also adds `/.coderail/** linguist-generated`
+to `.gitattributes`. Rerun `cr init` at the root of an existing project to adopt
+the rule, then commit `.gitattributes`. GitHub collapses matching diffs by
+default and excludes the files from the repository's language statistics.
+Reviewers can expand the diffs in **Files changed**. To keep configuration
+diffs visible, put `/.coderail/config -linguist-generated` below the default rule.
+
 Tickets and ideas are Markdown files under `.coderail`, so you can edit their
 contents and keep them in version control alongside your code.
 

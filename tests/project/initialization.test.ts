@@ -1,7 +1,17 @@
 import { expect } from '@std/expect';
 import { join } from '@std/path';
+import { Templates } from '@templates';
 
 import { projectIgnoreLines, ProjectInitialization } from '../../src/project/initialization.ts';
+
+const generatedAttribute = '/.coderail/** linguist-generated\n';
+
+async function git(cwd: string, ...args: string[]): Promise<string> {
+    const result = await new Deno.Command('git', { cwd, args }).output();
+    expect(new TextDecoder().decode(result.stderr)).toBe('');
+    expect(result.success).toBe(true);
+    return new TextDecoder().decode(result.stdout);
+}
 
 Deno.test('initialization helpers cancel before I/O and after pending reads', async () => {
     const root = await Deno.makeTempDir();
@@ -251,3 +261,278 @@ Deno.test(
         }
     },
 );
+
+Deno.test('initialization installs the root attribute and preserves existing rules and bytes', async () => {
+    const root = await Deno.makeTempDir();
+    const path = join(root, '.gitattributes');
+    const options = {
+        projectRoot: root,
+        installRoot: root,
+        names: [],
+        mode: 'apply' as const,
+        overwrite: 'error' as const,
+        signal: new AbortController().signal,
+    };
+    try {
+        await ProjectInitialization.initialize(options);
+        await expect(Deno.stat(path)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+        await git(root, 'init', '-q');
+        expect(
+            (await ProjectInitialization.initialize({ ...options, mode: 'preview' })).actions,
+        ).toEqual([{ kind: 'copy', path }]);
+        await expect(Deno.stat(path)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+        await ProjectInitialization.initialize(options);
+        expect(await Deno.readTextFile(path)).toBe(generatedAttribute);
+
+        const original = '# existing rules\r\n*.ts text\r\n/.coderail/config -linguist-generated';
+        const bom = '\uFEFF';
+        const encoder = new TextEncoder();
+        await Deno.writeFile(path, encoder.encode(bom + original));
+        expect(
+            (await ProjectInitialization.initialize({ ...options, mode: 'preview' })).actions,
+        ).toEqual([{ kind: 'copy', path }]);
+        expect(await Deno.readFile(path)).toEqual(encoder.encode(bom + original));
+        await ProjectInitialization.initialize(options);
+        expect(await Deno.readFile(path)).toEqual(
+            encoder.encode(bom + generatedAttribute + original),
+        );
+        expect(
+            await git(
+                root,
+                'check-attr',
+                'linguist-generated',
+                '--',
+                '.coderail/.gitignore',
+                '.coderail/tickets/open/example.md',
+                'src/main.ts',
+                '.coderail/config',
+            ),
+        ).toBe(
+            [
+                '.coderail/.gitignore: linguist-generated: set',
+                '.coderail/tickets/open/example.md: linguist-generated: set',
+                'src/main.ts: linguist-generated: unspecified',
+                '.coderail/config: linguist-generated: unset',
+                '',
+            ].join('\n'),
+        );
+
+        for (const rule of [generatedAttribute, ' "/.coderail/**"\ttext linguist-generated\r\n']) {
+            const present = `# keep first\n${rule}${original}`;
+            await Deno.writeTextFile(path, present);
+            expect((await ProjectInitialization.initialize(options)).actions).toEqual([]);
+            expect(
+                (await ProjectInitialization.initialize({ ...options, mode: 'preview' })).actions,
+            ).toEqual([]);
+            expect(await Deno.readTextFile(path)).toBe(present);
+        }
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
+
+Deno.test('initialization preserves existing and planned non-file attributes', async () => {
+    const root = await Deno.makeTempDir();
+    const path = join(root, '.gitattributes');
+    const options = {
+        projectRoot: root,
+        installRoot: root,
+        names: [],
+        mode: 'apply' as const,
+        overwrite: 'error' as const,
+        signal: new AbortController().signal,
+    };
+    const message = `Expected "${path}" to be a regular file.`;
+    try {
+        await git(root, 'init', '-q');
+        await Deno.mkdir(path);
+        await expect(ProjectInitialization.initialize(options)).rejects.toThrow(message);
+        expect((await Deno.lstat(path)).isDirectory).toBe(true);
+        await Deno.remove(path);
+        const template = await Templates.create(root, 'example', '', options.signal);
+        await Deno.mkdir(join(template.path, 'assets', '.gitattributes'));
+        await expect(
+            ProjectInitialization.initialize({
+                ...options,
+                mode: 'preview',
+                names: ['example'],
+            }),
+        ).rejects.toThrow(message);
+        await expect(Deno.stat(path)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
+
+Deno.test('initialization tolerates a missing Git binary and reports other launch errors', async () => {
+    const root = await Deno.makeTempDir();
+    const command = Deno.Command;
+    const options = {
+        projectRoot: root,
+        installRoot: root,
+        names: [],
+        mode: 'apply' as const,
+        overwrite: 'error' as const,
+        signal: new AbortController().signal,
+    };
+    try {
+        let error: Error = new Deno.errors.NotFound();
+        Deno.Command = class extends command {
+            override output(): Promise<Deno.CommandOutput> {
+                return Promise.reject(error);
+            }
+        };
+        expect((await ProjectInitialization.initialize(options)).actions).toEqual([]);
+        expect((await Deno.lstat(join(root, '.coderail', 'config'))).isFile).toBe(true);
+        error = new Deno.errors.PermissionDenied('Git launch denied');
+        await expect(ProjectInitialization.initialize(options)).rejects.toThrow(
+            'Git launch denied',
+        );
+        await expect(Deno.stat(join(root, '.gitattributes'))).rejects.toBeInstanceOf(
+            Deno.errors.NotFound,
+        );
+    } finally {
+        Deno.Command = command;
+        await Deno.remove(root, { recursive: true });
+    }
+});
+
+Deno.test('initialization installs attributes in linked worktree roots only', async () => {
+    const root = await Deno.makeTempDir();
+    const primary = join(root, 'primary');
+    const linked = join(root, 'linked');
+    const nested = join(linked, 'nested');
+    const options = {
+        installRoot: root,
+        names: [],
+        mode: 'apply' as const,
+        overwrite: 'error' as const,
+        signal: new AbortController().signal,
+    };
+    try {
+        await Deno.mkdir(primary);
+        await git(primary, 'init', '-q');
+        await git(
+            primary,
+            '-c',
+            'user.name=Coderail',
+            '-c',
+            'user.email=coderail@example.test',
+            '-c',
+            'commit.gpgsign=false',
+            'commit',
+            '-q',
+            '--allow-empty',
+            '-m',
+            'Initial commit',
+        );
+        await git(primary, 'worktree', 'add', '-q', '--detach', linked);
+        await Deno.mkdir(nested);
+        await ProjectInitialization.initialize({ ...options, projectRoot: linked });
+        await ProjectInitialization.initialize({ ...options, projectRoot: nested });
+        expect(await Deno.readTextFile(join(linked, '.gitattributes'))).toBe(generatedAttribute);
+        for (const target of [primary, nested]) {
+            await expect(Deno.stat(join(target, '.gitattributes'))).rejects.toBeInstanceOf(
+                Deno.errors.NotFound,
+            );
+        }
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
+
+Deno.test('initialization ignores Git environment overrides when discovering the target', async () => {
+    const root = await Deno.makeTempDir();
+    const repo = join(root, 'repo');
+    const unrelated = join(root, 'unrelated');
+    const previous = Deno.env.get('GIT_DIR');
+    const options = {
+        installRoot: root,
+        names: [],
+        mode: 'apply' as const,
+        overwrite: 'error' as const,
+        signal: new AbortController().signal,
+    };
+    try {
+        await Deno.mkdir(repo);
+        await Deno.mkdir(unrelated);
+        await git(repo, 'init', '-q');
+        Deno.env.set('GIT_DIR', join(repo, '.git'));
+        const unrelatedAttributes = join(unrelated, '.gitattributes');
+        const report = await ProjectInitialization.initialize({
+            ...options,
+            projectRoot: unrelated,
+            mode: 'preview',
+        });
+        expect(report.actions.map((action) => action.path)).not.toContain(unrelatedAttributes);
+        await ProjectInitialization.initialize({ ...options, projectRoot: unrelated });
+        await expect(Deno.stat(unrelatedAttributes)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+
+        Deno.env.set('GIT_DIR', join(root, 'missing-git-dir'));
+        await ProjectInitialization.initialize({ ...options, projectRoot: repo });
+        expect(await Deno.readTextFile(join(repo, '.gitattributes'))).toBe(generatedAttribute);
+    } finally {
+        if (previous === undefined) {
+            Deno.env.delete('GIT_DIR');
+        } else {
+            Deno.env.set('GIT_DIR', previous);
+        }
+        await Deno.remove(root, { recursive: true });
+    }
+});
+
+Deno.test('initialization plans template attributes and installs the default after startup', async () => {
+    const root = await Deno.makeTempDir();
+    const path = join(root, '.gitattributes');
+    const started = join(root, 'started');
+    const options = {
+        projectRoot: root,
+        installRoot: root,
+        names: ['example'],
+        mode: 'apply' as const,
+        overwrite: 'error' as const,
+        signal: new AbortController().signal,
+    };
+    try {
+        await git(root, 'init', '-q');
+        const template = await Templates.create(root, 'example', '', options.signal);
+        const asset = join(template.path, 'assets', '.gitattributes');
+        const startup = join(template.path, 'startup.ts');
+        const custom = '*.ts text\n';
+        await Deno.writeTextFile(
+            startup,
+            "await Deno.writeTextFile('started', await Deno.readTextFile('.gitattributes'));",
+        );
+        for (const content of [generatedAttribute + custom, custom]) {
+            await Deno.writeTextFile(asset, content);
+            const report = await ProjectInitialization.initialize({ ...options, mode: 'preview' });
+            expect(report.conflicts).toEqual([]);
+            expect(
+                report.actions.filter((action) => action.path === path || action.path === startup),
+            ).toEqual([
+                { kind: 'copy', path },
+                { kind: 'startup', path: startup, details: 'example' },
+                ...(content === custom ? [{ kind: 'copy', path }] : []),
+            ]);
+            for (const target of [path, started, join(root, '.coderail')]) {
+                await expect(Deno.stat(target)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+            }
+        }
+        await ProjectInitialization.initialize(options);
+        expect(await Deno.readTextFile(started)).toBe(custom);
+        const installed = generatedAttribute + custom;
+        expect(await Deno.readTextFile(path)).toBe(installed);
+        const report = await ProjectInitialization.initialize({ ...options, mode: 'preview' });
+        expect(report.conflicts).toEqual([path]);
+        expect(report.actions.filter((action) => action.path === path)).toEqual([
+            { kind: 'conflict', path },
+        ]);
+        await expect(ProjectInitialization.initialize(options)).rejects.toMatchObject({
+            cause: new Error(`Template asset conflict at "${path}".`),
+        });
+        expect(await Deno.readTextFile(path)).toBe(installed);
+        expect(await Deno.readTextFile(started)).toBe(custom);
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});

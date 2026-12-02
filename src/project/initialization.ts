@@ -15,6 +15,8 @@ export const projectIgnoreLines = [
 
 type CollectedInput = { original: string | undefined };
 
+const generatedAttribute = '/.coderail/** linguist-generated';
+
 async function ensureConfig(
     projectRoot: string,
     signal: AbortSignal,
@@ -140,6 +142,83 @@ async function writeInitialization(
     file.truncateSync(bytes.length);
 }
 
+async function isGitWorktreeRoot(projectRoot: string, signal: AbortSignal): Promise<boolean> {
+    try {
+        // Discover the target independently of the caller's repository environment.
+        const env = Object.fromEntries(
+            Object.entries(Deno.env.toObject()).filter(
+                ([name]) => !name.toUpperCase().startsWith('GIT_'),
+            ),
+        );
+        const result = await new Deno.Command('git', {
+            args: ['rev-parse', '--show-prefix', '--is-inside-work-tree'],
+            clearEnv: true,
+            cwd: projectRoot,
+            env,
+            signal,
+            stdin: 'null',
+        }).output();
+        signal.throwIfAborted();
+        return result.success && /^\r?\ntrue\r?\n$/.test(new TextDecoder().decode(result.stdout));
+    } catch (error) {
+        signal.throwIfAborted();
+        if (!(error instanceof Deno.errors.NotFound)) {
+            throw error;
+        }
+        return false;
+    }
+}
+
+async function installGeneratedAttribute(
+    projectRoot: string,
+    signal: AbortSignal,
+    preview?: Map<string, Uint8Array | null>,
+): Promise<boolean> {
+    const path = join(projectRoot, '.gitattributes');
+    let original = preview?.get(path);
+    if (original === undefined) {
+        try {
+            const info = await Deno.lstat(path);
+            if (!info.isFile) {
+                throw new Error(`Expected "${path}" to be a regular file.`);
+            }
+            original = await Deno.readFile(path, { signal });
+        } catch (error) {
+            signal.throwIfAborted();
+            if (!(error instanceof Deno.errors.NotFound)) {
+                throw error;
+            }
+            original = new Uint8Array();
+        }
+    }
+    if (original === null) {
+        throw new Error(`Expected "${path}" to be a regular file.`);
+    }
+    const content = new TextDecoder().decode(original);
+    const alreadyPresent = content.split(/\r?\n/).some((line) => {
+        const [pattern, ...attributes] = line.trim().split(/[ \t]+/);
+        return (
+            (pattern === '/.coderail/**' || pattern === '"/.coderail/**"') &&
+            attributes.includes('linguist-generated')
+        );
+    });
+    if (alreadyPresent) {
+        return false;
+    }
+    // Keep an existing BOM first and preserve the original attribute bytes.
+    const bomLength =
+        new TextDecoder('utf-8', { ignoreBOM: true }).decode(original.subarray(0, 3)) === '\uFEFF'
+            ? 3
+            : 0;
+    const updated = new Blob([
+        original.slice(0, bomLength),
+        `${generatedAttribute}\n`,
+        original.slice(bomLength),
+    ]);
+    await writeInitialization(path, updated.stream(), signal, undefined, preview);
+    return true;
+}
+
 async function initialize(options: ApplyOptions): Promise<TemplateReport> {
     options.signal.throwIfAborted();
     const projectRoot = resolve(options.projectRoot);
@@ -166,7 +245,15 @@ async function initialize(options: ApplyOptions): Promise<TemplateReport> {
         preview.set(directory, null);
     }
     const report = await Templates.apply({ ...options, projectRoot }, preview);
-    return { actions: [...actions, ...report.actions], conflicts: report.conflicts };
+    const allActions = [...actions, ...report.actions];
+    if (
+        report.conflicts.length === 0 &&
+        (await isGitWorktreeRoot(projectRoot, options.signal)) &&
+        (await installGeneratedAttribute(projectRoot, options.signal, preview))
+    ) {
+        allActions.push({ kind: 'copy', path: join(projectRoot, '.gitattributes') });
+    }
+    return { actions: allActions, conflicts: report.conflicts };
 }
 
 export const ProjectInitialization = { initialize, ensureConfig, ensureIgnoreRules };

@@ -573,7 +573,7 @@ Deno.test(
                     'no_color = true',
                 );
                 expect(await Deno.readTextFile(join(target, 'output'))).toBe(
-                    target + ':' + (flag === '--no' ? 'old' : 'new'),
+                    `${await Deno.realPath(target)}:${flag === '--no' ? 'old' : 'new'}`,
                 );
                 await Deno.writeTextFile(join(target, 'input'), 'old');
             }
@@ -647,3 +647,46 @@ Deno.test(
         }
     },
 );
+
+Deno.test('Init previews the checkout root and applies to the explicit dry directory', async () => {
+    const root = await Deno.makeTempDir();
+    const repo = join(root, 'repo');
+    const nested = join(repo, 'nested');
+    const path = join(repo, '.gitattributes');
+    const output = Log.output;
+    const messages: string[] = [];
+    try {
+        await Deno.mkdir(nested, { recursive: true });
+        const git = await new Deno.Command('git', { cwd: repo, args: ['init', '-q'] }).output();
+        expect(git.success).toBe(true);
+        Log.output = (...args) => {
+            messages.push(args.join(' '));
+        };
+        const command = new Init();
+        await command.run(context(repo, ['--dry']));
+        expect(messages).toContain(`copy: ${path}`);
+        await expect(Deno.stat(path)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+        await expect(Deno.stat(join(repo, '.coderail'))).rejects.toBeInstanceOf(
+            Deno.errors.NotFound,
+        );
+
+        messages.length = 0;
+        await command.run(context(repo, ['--dry', 'nested']));
+        expect(messages).not.toContain(`copy: ${path}`);
+        expect((await Deno.stat(join(nested, '.coderail', 'config'))).isFile).toBe(true);
+        await expect(Deno.stat(join(nested, '.gitattributes'))).rejects.toBeInstanceOf(
+            Deno.errors.NotFound,
+        );
+        await expect(Deno.stat(path)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+
+        await command.run(context(root, ['--dry', 'repo']));
+        expect(messages).toContain(`copy: ${path}`);
+        expect(await Deno.readTextFile(path)).toBe('/.coderail/** linguist-generated\n');
+        await expect(Deno.stat(join(root, '.gitattributes'))).rejects.toBeInstanceOf(
+            Deno.errors.NotFound,
+        );
+    } finally {
+        Log.output = output;
+        await Deno.remove(root, { recursive: true });
+    }
+});
