@@ -9,7 +9,7 @@ pre = [
 [[verify.rules]]
 pattern = "${path:**/}${file:*}.ts"
 commands = [
-    ["bun", "lint", "--fix", "${path}${file}.ts"]
+    ["deno", "task", "biome", "check", "--write", "${path}${file}.ts"]
 ]
 
 [[verify.rules]]

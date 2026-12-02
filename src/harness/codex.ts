@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { Md } from '@md';
 import { basename, isAbsolute, join, resolve } from '@std/path';
 
-import { type ConnectorFile, type HarnessConnector, type InstallationTarget } from './connector.ts';
+import type { ConnectorFile, HarnessConnector, InstallationTarget } from './connector.ts';
 
 export class CodexConnector implements HarnessConnector {
     readonly name = 'codex';
@@ -170,7 +170,7 @@ function tomlString(text: string): string {
     return (
         '"' +
         text.replaceAll(
-            // eslint-disable-next-line no-control-regex -- TOML forbids literal control characters.
+            // biome-ignore lint/suspicious/noControlCharactersInRegex: TOML forbids literal control characters.
             /["\\\u0000-\u001f\u007f]/g,
             (character) =>
                 escapes[character] ?? `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,

@@ -1,6 +1,7 @@
 temp/
 coverage/
 /work/
+/node_modules/
 .*
 !.gitignore
 !.coderail

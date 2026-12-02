@@ -673,7 +673,7 @@ Deno.test('Conf::parse metadata helper', async (test) => {
         a.reverse();
         expect(Array.isArray(object.b)).toBe(true);
         if (typeof (object.b as ParseResult[])[0] === 'object') {
-            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- condition ensures the object exists
+            // biome-ignore lint/style/noNonNullAssertion: condition ensures the object exists
             (object.b as ParseResult[])[0]!.x = 99;
         }
         object.extra = true;
@@ -725,12 +725,10 @@ Deno.test('Conf::parse metadata helper', async (test) => {
     });
 });
 
-Deno.test(
-    'Conf::parse associates independent comments by full paths and excludes arrays',
-    async () => {
-        const parsed = await parse(
-            stream([
-                encoder.encode(`# Root
+Deno.test('Conf::parse associates independent comments by full paths and excludes arrays', async () => {
+    const parsed = await parse(
+        stream([
+            encoder.encode(`# Root
 
 root_key = "a" # inline
 # Section
@@ -756,21 +754,20 @@ flag = true
 flag = false
 # Trailing
 `),
-            ]),
-        );
-        const expected = new Map([
-            ['rootKey', ['Root', 'inline']],
-            ['leftSide', ['Section']],
-            ['leftSide.value', ['Left value']],
-            ['rightSide', ['Right section', 'header inline']],
-            ['rightSide.value', ['right value']],
-            ['other', ['Back to object']],
-        ]);
-        expect(parsed.getComments()).toEqual(expected);
-        const comments = parsed.getComments();
-        comments.get('rootKey')?.push('changed');
-        comments.delete('leftSide');
-        comments.set('extra', ['extra']);
-        expect(parsed.getComments()).toEqual(expected);
-    },
-);
+        ]),
+    );
+    const expected = new Map([
+        ['rootKey', ['Root', 'inline']],
+        ['leftSide', ['Section']],
+        ['leftSide.value', ['Left value']],
+        ['rightSide', ['Right section', 'header inline']],
+        ['rightSide.value', ['right value']],
+        ['other', ['Back to object']],
+    ]);
+    expect(parsed.getComments()).toEqual(expected);
+    const comments = parsed.getComments();
+    comments.get('rootKey')?.push('changed');
+    comments.delete('leftSide');
+    comments.set('extra', ['extra']);
+    expect(parsed.getComments()).toEqual(expected);
+});

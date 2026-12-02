@@ -1,0 +1,77 @@
+{
+    "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+    "files": {
+        "includes": [
+            "**/*.ts",
+            "**/*.tsx",
+            "**/*.json",
+            "!!**/node_modules",
+            "!!assets",
+            "!!bin",
+            "!!packages",
+            "!!coverage",
+            "!!.mutasaurus",
+            "!!temp",
+            "!!work"
+        ]
+    },
+    "formatter": {
+        "indentStyle": "space",
+        "indentWidth": 4,
+        "lineWidth": 100,
+        "lineEnding": "lf"
+    },
+    "javascript": {
+        "formatter": {
+            "quoteStyle": "single",
+            "semicolons": "always",
+            "trailingCommas": "all"
+        }
+    },
+    "assist": {
+        "actions": {
+            "source": {
+                "organizeImports": "off"
+            }
+        }
+    },
+    "linter": {
+        "rules": {
+            "preset": "recommended",
+            "complexity": {
+                "noBannedTypes": "error"
+            },
+            "correctness": {
+                "noInnerDeclarations": "error",
+                "noInvalidBuiltinInstantiation": "error",
+                "noUndeclaredVariables": "off",
+                "noUnresolvedImports": "off",
+                "noUnusedFunctionParameters": "error",
+                "noUnusedImports": "error",
+                "noUnusedVariables": "error"
+            },
+            "nursery": {
+                "useExplicitType": "off"
+            },
+            "style": {
+                "noNonNullAssertion": "error",
+                "useBlockStatements": {
+                    "level": "error",
+                    "fix": "safe"
+                },
+                "useImportType": "error"
+            },
+            "suspicious": {
+                "noControlCharactersInRegex": "error",
+                "noEmptyInterface": "error",
+                "noExplicitAny": "error",
+                "noFallthroughSwitchClause": "off",
+                "noNonNullAssertedOptionalChain": "error",
+                "noShadowRestrictedNames": "error",
+                "noSparseArray": "error",
+                "useAdjacentOverloadSignatures": "error",
+                "useAwait": "error"
+            }
+        }
+    }
+}

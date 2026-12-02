@@ -24,7 +24,7 @@ export function stringify(document: ConfigDocument): string {
             const [mantissa, exponent] = String(value).split('e');
             if (exponent !== undefined) {
                 const negative = value < 0;
-                // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- split always returns a mantissa.
+                // biome-ignore lint/style/noNonNullAssertion: split always returns a mantissa.
                 const unsigned = mantissa!.replace('-', '');
                 const digits = unsigned.replace('.', '');
                 const dot = unsigned.indexOf('.');

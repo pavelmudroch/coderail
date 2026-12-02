@@ -110,7 +110,7 @@ export function parseFrontmatter(content: string): Frontmatter {
                 fail('Inconsistent array indentation');
             }
             indentation = item[1];
-            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- The item expression always captures its value.
+            // biome-ignore lint/style/noNonNullAssertion: The item expression always captures its value.
             array.push(scalar(item[2]!));
             continue;
         }
@@ -126,7 +126,7 @@ export function parseFrontmatter(content: string): Frontmatter {
         if (!property) {
             fail('Expected a property');
         }
-        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- The property expression always captures its key.
+        // biome-ignore lint/style/noNonNullAssertion: The property expression always captures its key.
         const sourceKey = property[1]!;
         const key = /^["']/.test(sourceKey) ? String(scalar(sourceKey)) : sourceKey;
         if (Object.hasOwn(result, key)) {

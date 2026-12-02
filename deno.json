@@ -1,6 +1,8 @@
 {
     "exclude": ["./assets", "./bin"],
+    "nodeModulesDir": "auto",
     "imports": {
+        "@biomejs/biome": "npm:@biomejs/biome@2.6.8",
         "@mutasaurus/mutasaurus": "jsr:@mutasaurus/mutasaurus@^0.1.5",
         "@std/expect": "jsr:@std/expect@^1.0.20",
         "@std/path": "jsr:@std/path@^1.1.6",
@@ -23,6 +25,9 @@
         "@project": "./src/project.ts",
         "@tickets": "./src/tickets.ts",
         "@installation": "./src/installation.ts"
+    },
+    "tasks": {
+        "biome": "biome"
     },
     "coverage": {
         "thresholds": {

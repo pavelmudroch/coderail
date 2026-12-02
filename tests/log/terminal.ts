@@ -12,7 +12,7 @@ export class Terminal {
     }
 
     write(message: string): void {
-        // eslint-disable-next-line no-control-regex -- parses terminal escape sequences
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: parses terminal escape sequences
         for (const token of message.matchAll(/\x1b\[(\d*)([A-Za-z])|([^\x1b])/gu)) {
             const command = token[2];
             if (command !== undefined) {

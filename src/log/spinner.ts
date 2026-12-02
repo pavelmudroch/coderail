@@ -69,7 +69,7 @@ export class SpinnerImpl implements Spinner, LiveUI {
             return;
         }
 
-        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- bounds checked by modulo operation
+        // biome-ignore lint/style/noNonNullAssertion: bounds checked by modulo operation
         const frame = this.#spinnerFrames[this.#currentFrame]!;
         const lines: string[] = [];
         const terminalWidth = Deno.consoleSize().columns;

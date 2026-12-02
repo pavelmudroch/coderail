@@ -129,7 +129,7 @@ function toObject(root: ObjectNode): ParseResult {
     function object(node: ObjectNode): ParseResult {
         const result: ParseResult = {};
         for (const property of node.properties) {
-            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- Every property is created with its assignment key or namespace segment.
+            // biome-ignore lint/style/noNonNullAssertion: Every property is created with its assignment key or namespace segment.
             define(result, camelCase(property.keys[0]!.name), value(property.value));
         }
         return result;
@@ -175,7 +175,7 @@ export async function parse(file: ReadableStream<Uint8Array>): Promise<ParsedCon
     }
 
     function whitespace(): void {
-        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- cursor is within the string bounds.
+        // biome-ignore lint/style/noNonNullAssertion: cursor is within the string bounds.
         for (; cursor < text.length && horizontal(text[cursor]!); cursor++) {
             /* advance */
         }
@@ -188,7 +188,7 @@ export async function parse(file: ReadableStream<Uint8Array>): Promise<ParsedCon
     function name(): KeyNode {
         const start = cursor;
         const location = position();
-        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- cursor is within the string bounds.
+        // biome-ignore lint/style/noNonNullAssertion: cursor is within the string bounds.
         for (; cursor < text.length && nameCharacter(text[cursor]!); cursor++) {
             /* advance */
         }
@@ -214,7 +214,7 @@ export async function parse(file: ReadableStream<Uint8Array>): Promise<ParsedCon
         let parent = result;
         const element = header.kind === 'element';
         for (let index = 0; index < header.path.length; index++) {
-            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- index is within the header path bounds.
+            // biome-ignore lint/style/noNonNullAssertion: index is within the header path bounds.
             const part = header.path[index]!;
             const final = index === header.path.length - 1;
             const properties = members(parent);
@@ -241,7 +241,7 @@ export async function parse(file: ReadableStream<Uint8Array>): Promise<ParsedCon
                 if (final) {
                     member.items.push({ kind: 'object', properties: [], header });
                 }
-                // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- Object arrays are populated when their first element header is parsed.
+                // biome-ignore lint/style/noNonNullAssertion: Object arrays are populated when their first element header is parsed.
                 parent = member.items[member.items.length - 1]!;
             } else {
                 if (member.kind !== 'object' || (final && element)) {
@@ -263,7 +263,7 @@ export async function parse(file: ReadableStream<Uint8Array>): Promise<ParsedCon
         let decoded = '';
         cursor++;
         for (; cursor < text.length; cursor++) {
-            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- cursor is within the string bounds.
+            // biome-ignore lint/style/noNonNullAssertion: cursor is within the string bounds.
             const character = text[cursor]!;
             if (character === '"') {
                 cursor++;
@@ -333,7 +333,7 @@ export async function parse(file: ReadableStream<Uint8Array>): Promise<ParsedCon
             return string();
         }
         let token = '';
-        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- scan calls scalar only while cursor is within the string bounds.
+        // biome-ignore lint/style/noNonNullAssertion: scan calls scalar only while cursor is within the string bounds.
         const character = text[cursor]!;
         const numeric = digit(character) || character === '-';
         const literal = text[cursor] === 't' ? 'true' : text[cursor] === 'f' ? 'false' : 'null';
@@ -350,7 +350,7 @@ export async function parse(file: ReadableStream<Uint8Array>): Promise<ParsedCon
             | 'fraction'
             | 'fractionSeparator' = 'start';
         for (; cursor < text.length; cursor++) {
-            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- cursor is within the string bounds.
+            // biome-ignore lint/style/noNonNullAssertion: cursor is within the string bounds.
             const character = text[cursor]!;
             if (
                 horizontal(character) ||
@@ -447,7 +447,7 @@ export async function parse(file: ReadableStream<Uint8Array>): Promise<ParsedCon
                 }
                 whitespace();
                 const path = [name()];
-                for (; text[cursor] === '.';) {
+                for (; text[cursor] === '.'; ) {
                     cursor++;
                     path.push(name());
                 }
@@ -479,7 +479,7 @@ export async function parse(file: ReadableStream<Uint8Array>): Promise<ParsedCon
         }
         let comment = false;
         for (; cursor < text.length; cursor++) {
-            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- cursor is within the string bounds.
+            // biome-ignore lint/style/noNonNullAssertion: cursor is within the string bounds.
             const character = text[cursor]!;
             if (character === '\r') {
                 fail('Bare carriage return');
@@ -633,10 +633,10 @@ export async function parse(file: ReadableStream<Uint8Array>): Promise<ParsedCon
         if (property === undefined) {
             return undefined;
         }
-        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- Every property is created with at least one key.
+        // biome-ignore lint/style/noNonNullAssertion: Every property is created with at least one key.
         const sourcePath: (string | number)[] = [property.keys[0]!.name];
         let node: ValueNode = property.value;
-        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- Every property is created with at least one key.
+        // biome-ignore lint/style/noNonNullAssertion: Every property is created with at least one key.
         let location = property.keys[0]!.range.start;
         for (const segment of segments.slice(1)) {
             if (node.kind === 'object') {
@@ -644,10 +644,10 @@ export async function parse(file: ReadableStream<Uint8Array>): Promise<ParsedCon
                 if (property === undefined) {
                     return undefined;
                 }
-                // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- Every property is created with at least one key.
+                // biome-ignore lint/style/noNonNullAssertion: Every property is created with at least one key.
                 sourcePath.push(property.keys[0]!.name);
                 node = property.value;
-                // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- Every property is created with at least one key.
+                // biome-ignore lint/style/noNonNullAssertion: Every property is created with at least one key.
                 location = property.keys[0]!.range.start;
             } else if (node.kind === 'array' || node.kind === 'object-array') {
                 if (typeof segment === 'string' && !/^(0|[1-9][0-9]*)$/.test(segment)) {
@@ -657,7 +657,7 @@ export async function parse(file: ReadableStream<Uint8Array>): Promise<ParsedCon
                 if (!Number.isSafeInteger(index) || index < 0 || index >= node.items.length) {
                     return undefined;
                 }
-                // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- The index was checked above, and parser-created arrays are dense.
+                // biome-ignore lint/style/noNonNullAssertion: The index was checked above, and parser-created arrays are dense.
                 node = node.items[index]!;
                 property = undefined;
                 sourcePath.push(index);
@@ -671,9 +671,9 @@ export async function parse(file: ReadableStream<Uint8Array>): Promise<ParsedCon
             }
             location =
                 node.kind === 'object' && node.header !== undefined
-                    ? // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- Headers are parsed with at least one path segment.
+                    ? // biome-ignore lint/style/noNonNullAssertion: Headers are parsed with at least one path segment.
                       node.header.path[node.header.path.length - 1]!.range.start
-                    : // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- Every property is created with at least one key.
+                    : // biome-ignore lint/style/noNonNullAssertion: Every property is created with at least one key.
                       property.keys[0]!.range.start;
         } else {
             switch (node.kind) {
@@ -685,7 +685,7 @@ export async function parse(file: ReadableStream<Uint8Array>): Promise<ParsedCon
                     location = node.header?.range.start ?? location;
                     break;
                 case 'object-array':
-                    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- Object arrays always contain their first parsed element.
+                    // biome-ignore lint/style/noNonNullAssertion: Object arrays always contain their first parsed element.
                     location = node.items[0]!.header.range.start;
                     break;
             }
@@ -703,7 +703,7 @@ export async function parse(file: ReadableStream<Uint8Array>): Promise<ParsedCon
         const resultComments: CommentMap = new Map();
         function visit(node: ObjectNode, path: string[]): void {
             for (const property of node.properties) {
-                // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- Every property has an assignment key or header segment.
+                // biome-ignore lint/style/noNonNullAssertion: Every property has an assignment key or header segment.
                 const nested = [...path, camelCase(property.keys[0]!.name)];
                 const value = property.value;
                 if (value.kind === 'array' || value.kind === 'object-array') {
