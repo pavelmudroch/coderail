@@ -74,11 +74,10 @@ export class Start implements Command<StartArguments> {
     getUsage(): string {
         return [
             'Usage:',
-            '  cr work start [--help] <work-name>',
-            '  cr work start [--no-worktree | --yes | --no] <work-name>',
+            '  cr work start [--help] [--no-worktree | --yes | --no] <work-name>',
             '',
-            '  Create a linked worktree on a work branch from committed local main.',
-            '  Example: cr work start "Some work TITLe!" creates coderail/work/some-work-title.',
+            '  Create a new work branch, by default using a linked worktree, with optional',
+            '  carrying of pending changes.',
             '',
             'Options:',
             '  -h, --help           Show this help message and exit.',
