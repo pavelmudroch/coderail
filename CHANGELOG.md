@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   changes, or `--no-worktree` to switch branches in a clean local `main`
   checkout.
 
+### Fixed
+
+- Release executables embed the npm packages the CLI uses and run without
+  access to the build checkout's `node_modules`.
+
 ## [0.7.0] - 2026-11-27
 
 ### Added

@@ -75,6 +75,11 @@ temporary checkout, leaving the source checkout unchanged. Existing output names
 rejected. Git and the pinned Deno compiler must be on the builder; Deno downloads
 target runtimes on first use.
 
+Release compilation uses `--node-modules-dir=none` and `--exclude-unused-npm`.
+Deno embeds npm dependencies reachable from `src/main.ts` in the executable.
+The installed CLI runs without a local Deno installation or the builder's
+`node_modules` directory.
+
 Supported targets are `x86_64` and `aarch64` for `unknown-linux-gnu`, `apple-darwin`,
 and `pc-windows-msvc`. Each invocation writes `coderail-<target>.zip` and
 `coderail-<target>.zip.sha256`. The sidecar is exactly lowercase SHA-256, two spaces,
@@ -111,9 +116,10 @@ Acceptance uses disposable source repositories and installation roots. It builds
 application for all six targets, checks every archive with the production staging consumer,
 and exercises stable and canary identities. On the matching host it runs executable version
 and initialization checks, first installation, repeat installation, and upgrades to absent
-resource sets while preserving personal resources. A compiled probe of the production
-runtime context checks flattened resource lookup before and after upgrade. Harness connector
-installation is currently unimplemented and is outside this smoke coverage.
+resource sets while preserving personal resources. It checks that used npm packages are
+embedded and unused imports are excluded, then runs the executable with a restricted
+`PATH` and a fresh Deno cache. A compiled probe of the production runtime context
+checks flattened resource lookup before and after upgrade.
 
 Cross-compilation and header checks do not establish runtime execution. The downstream
 stable/canary workflows must schedule this native smoke coverage on matching Linux,
