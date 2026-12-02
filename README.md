@@ -153,6 +153,10 @@ Invoke `docs` to bring user documentation into line with the implemented behavio
 Stage the final changes and invoke `commit` to create logically coherent commits
 from the staged diff.
 
+After accepting linked work, run `cr work merge <slug>` from the checkout on
+local `main` to publish the commits and clean up the worktree. See the
+[merge requirements and recovery steps](docs/COMMANDS.md#review-work).
+
 When you're ready to clear completed work from the checkout, invoke `archive`
 to preview eligible plans and tickets and approve their removal. The records
 remain browsable in local Git history. See the [archive commands](docs/COMMANDS.md#archive-completed-work).

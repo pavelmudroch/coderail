@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `cr work merge` fast-forwards `origin/main`, synchronizes local `main`, and
+  cleans up work branches. Run it from local `main` to finish a linked
+  worktree, or from the work branch for in-place work. If linked cleanup is
+  interrupted after publication, follow the printed `--cleanup` command.
+
+### Changed
+
+- `cr work start <title>` creates a sibling Git worktree from committed local
+  `main` by default. Use `--yes` or `--no` to decide whether to copy pending
+  changes, or `--no-worktree` to switch branches in a clean local `main`
+  checkout.
+
 ## [0.7.0] - 2026-11-27
 
 ### Added

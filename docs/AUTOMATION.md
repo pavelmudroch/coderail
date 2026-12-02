@@ -22,7 +22,7 @@ the user accepts the work.
 | Implementation | Implement | Invoke orchestration. |
 | Acceptance | Review complete work | Review the work branch against its base. |
 | Acceptance | Publish | Push the work branch and create a pull request against `main`. |
-| Acceptance | Accept | Review the pull request, merge, and clean up the branch. |
+| Acceptance | Accept | Review the pull request, then run `cr work merge <slug>` from local `main` for linked work. |
 
 ## 1. Initialize
 
@@ -123,11 +123,12 @@ pull request against `main`. This command preserves the configured upstream.
 git push origin HEAD
 ```
 
-The user performs final acceptance through PR review, then the work is merged
-and the work branch is cleaned up.
-
-The user can also review and merge locally. Coderail uses Git for the work
-boundary and supports workflows with or without a remote provider.
+After accepting the work, run `cr work merge <slug>` from the checkout on
+local `main` for linked work. For in-place work, run `cr work merge` from the
+clean work branch. Both publish to `origin/main` and clean up the work after
+the fast-forward. You can also review the changes locally and use the same
+commands without opening a pull request.
+[Merge requirements and recovery steps](COMMANDS.md#review-work)
 
 ## Responsibility model
 

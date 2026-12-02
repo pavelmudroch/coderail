@@ -179,9 +179,10 @@ Enter the printed checkout before exploration and ticket creation. A fresh
 checkout sees the files committed at its starting point. If work has already
 started, Coderail asks whether to carry pending changes from the entire
 invoking checkout, including untracked ideas and staged and unstaged edits.
-Ignored untracked files stay in the original checkout. Use `--yes` to carry
-changes or `--no` to start fresh. Provide one of these flags when changes
-exist and prompting is unavailable.
+Carry preserves which edits are staged. Ignored untracked files stay in the
+original checkout. Resolve merge conflicts and unstaged submodule changes
+before carrying. Use `--yes` to carry changes or `--no` to start fresh.
+Provide one of these flags when changes exist and prompting is unavailable.
 
 If creation or carry fails after setup begins, inspect the reported checkout
 path and branch with `git worktree list` and `git status` in the retained
@@ -228,10 +229,10 @@ Both checkouts must be clean. If Git index flags hide files from status,
 inspect and save any edits, then clear the reported flags before retrying.
 
 The command publishes the original commits to `origin/main`, synchronizes
-local `main`, and removes the selected worktree and its work branches. It
-retains a worktree with pending or ignored files, an active Git operation,
-a lock, or a changed branch. If the command confirms publication but reports
-remaining steps, resolve the reported blocker and run the printed
+local `main`, then removes the selected worktree and its work branches. Even
+after publication, pending or ignored files, an active Git operation, a lock,
+or a changed branch can block worktree removal. If the command confirms
+publication but reports remaining steps, resolve the blocker and run the printed
 `cr work merge --cleanup=<expected-work-tip> <slug>` command from local
 `main`. That command verifies that the original work commit is on
 `origin/main` and guards branch deletion with that commit. It also works
