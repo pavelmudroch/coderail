@@ -6,6 +6,7 @@
 
 - [Runtime and tooling](#runtime-and-tooling)
 - [Style commands and configuration](#style-commands-and-configuration)
+- [VS Code](#vs-code)
 - [Lint rules and compatibility](#lint-rules-and-compatibility)
 - [Application checks](#application-checks)
 - [Existing style violations and CI](#existing-style-violations-and-ci)
@@ -40,6 +41,14 @@ Import organization is disabled to preserve declaration and specifier order. [Bi
 The `useBlockStatements` rule requires braces for control-flow bodies. The project overrides
 Biome's default fix classification for this rule so `check --write` inserts braces. Other unsafe
 fixes require explicit opt-in. [Biome's brace rule](https://biomejs.dev/linter/rules/use-block-statements/javascript/)
+
+## VS Code
+
+Run `deno install --frozen` from the repository root before opening the workspace. Install the
+recommended Biome extension (`biomejs.biome`) to format TypeScript, TSX, and JSON on save.
+Remove any user-level `biome.lsp.bin` setting that points to a global installation so the
+extension finds the pinned native executable in the workspace packages.
+[Biome's VS Code extension](https://biomejs.dev/reference/vscode/)
 
 ## Lint rules and compatibility
 

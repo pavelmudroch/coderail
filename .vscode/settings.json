@@ -1,14 +1,17 @@
 {
     "markdown.validate.enabled": true,
     "editor.formatOnSave": false,
-    "emeraldwalk.runonsave": {
-        "commands": [
-            {
-                "match": ".(ts|tsx|json)",
-                "cmd": "cd \"${workspaceFolder}\" && bun fmt --no-script \"${file}\"",
-                "autoShowOutputPanel": "error"
-            }
-        ]
+    "[typescript]": {
+        "editor.defaultFormatter": "biomejs.biome",
+        "editor.formatOnSave": true
+    },
+    "[typescriptreact]": {
+        "editor.defaultFormatter": "biomejs.biome",
+        "editor.formatOnSave": true
+    },
+    "[json]": {
+        "editor.defaultFormatter": "biomejs.biome",
+        "editor.formatOnSave": true
     },
     "files.associations": {
         "config": "ini"
