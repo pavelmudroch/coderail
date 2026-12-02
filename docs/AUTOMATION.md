@@ -15,7 +15,7 @@ the user accepts the work.
 | --- | --- | --- |
 | Setup | Initialize the repository | Run `cr init` once per repository. |
 | Work management | Establish work context | Run `cr work` before starting a task. |
-| Work management | Start work | Run `cr work start <work-name>` from clean local `main` for a substantial change. |
+| Work management | Start work | Run `cr work start "Some work TITLe!"` for a substantial change and enter the printed checkout. |
 | Design | Explore | Build an idea tree with the agent. |
 | Design | Specify | Turn agreed ideas into specifications. |
 | Design | Plan | Create actionable tickets with dependencies and acceptance criteria. |
@@ -40,12 +40,19 @@ and work name to decide how to proceed.
 - If already on a work branch, continue the existing work.
 - For a small, isolated change, working directly on the current branch is an
   option.
-- For a substantial change, run `cr work start <work-name>` from a clean local
-  `main` checkout. The new work branch tracks local `main`.
+- For a substantial change, run `cr work start "Some work TITLe!"`. This
+  creates `coderail/work/some-work-title` from committed local `main` in
+  `<repo>.worktrees/some-work-title` beside the primary checkout. The new
+  work branch tracks local `main`. Move into the printed checkout before
+  exploration or ticket creation.
 
-Ideally, start the work branch before exploring ideas so that any committed
-specifications and tickets are included in the work. See
-[work branches and review ranges](COMMANDS.md#review-work).
+A fresh checkout sees committed files at its starting point. If planning
+already began, approve the carry prompt or use `--yes` to copy pending
+changes, including new ideas. Use `--no` to start fresh. When changes exist
+and prompting is unavailable, pass either flag. Use `--no-worktree` to start
+in place from clean local `main`. If setup or carry fails, inspect the path
+and branch in the error before resolving conflicts or retrying. See
+[work branches and review ranges](COMMANDS.md#review-work) for recovery steps.
 
 ## 3. Design collaboratively
 

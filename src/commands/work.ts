@@ -59,7 +59,7 @@ export class Work implements Command<WorkArguments> {
             '      --json           Output work status in JSON format.',
             '',
             'Commands:',
-            '  start                Create and switch to a work branch.',
+            '  start                Create a work branch in a linked worktree.',
             '  merge                Fast-forward main and clean up the work branches.',
         ].join('\n');
     }

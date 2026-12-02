@@ -23,7 +23,7 @@ disable-model-invocation: true
 | Current need or state | Recommend |
 | --- | --- |
 | Missing project setup | Initialize, configure verification, and install harness instructions. |
-| Starting or resuming work in Git | Inspect `cr work`. Continue on the existing work branch or consider `cr work start <work-name>` from clean local `main` for a substantial change. |
+| Starting or resuming work in Git | Inspect `cr work`. Continue on the existing work branch or consider `cr work start "Some work TITLe!"` for a substantial change. |
 | Unclear goal, scope, behavior, or important interfaces | Use `explore` to produce an implementation-ready idea. |
 | Agreed design without actionable work | Use `ticket` to create small tickets with dependencies and validation criteria. |
 | Ready ticket for autonomous implementation | Use `implement` with the ticket, or let it select the next ready ticket. |
@@ -60,8 +60,8 @@ Use `code` for implementation and code-review conventions, `question` for focuse
 ## Establish Git work context
 
 - Use `cr work` to inspect the current branch, configured upstream, comparison ref, merge base, HEAD, and committed review range. It also reports the work name on `coderail/work/<name>` branches. Use `cr work --json` for the `baseRef` field, full commit IDs, and `null` for unavailable values. Work commands require a Git working tree and work without `cr init`. Use `cr --cwd <path> work` to inspect another checkout.
-- Continue on the current work branch when it matches the task. A small, isolated change can stay on the current branch. For substantial new work, recommend `cr work start <work-name>` before exploration or ticket creation so committed plans, tickets, and implementation can share a review range.
-- `cr work start <work-name>` creates and switches to `coderail/work/<slug>` and tracks local `main`. Start requires local `main` to be checked out with at least one commit and a clean working tree. Clear staged, unstaged, untracked, and submodule changes before starting. Ignored files can stay. If the normalized name is empty or the branch already exists, choose a different name.
+- Continue on the current work branch when it matches the task. A small, isolated change can stay on the current branch. For substantial new work, recommend `cr work start "Some work TITLe!"` and enter the printed checkout before exploration or ticket creation so committed plans, tickets, and implementation share a review range.
+- The example creates `coderail/work/some-work-title` in `<repo>.worktrees/some-work-title` beside the primary checkout. It tracks local `main` and sees the files committed at its starting point. If planning has begun, approve the carry prompt or pass `--yes` to copy pending edits and untracked ideas. Pass `--no` to start fresh. Make the choice explicit when pending changes exist and prompting is unavailable. Use `--no-worktree` for an in-place start from clean local `main`. If start reports a failure after setup begins, inspect the reported branch and checkout before retrying.
 - The range runs from the merge base of HEAD and the comparison ref through HEAD. Work branches compare with cached `origin/main` when available and local `main` otherwise. Ordinary branches compare with their configured upstream when it resolves locally. If the range is unavailable, check HEAD, the comparison ref, and whether their histories share an ancestor. When publication is requested, `git push origin HEAD` preserves local tracking. Pull requests target `main`, and the work review range uses the same base selection even if tracking changes.
 
 ## Explore and persist design

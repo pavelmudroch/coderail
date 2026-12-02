@@ -1,4 +1,4 @@
-import { join } from '@std/path';
+import { dirname, join, relative, SEPARATOR } from '@std/path';
 import { Text } from '@utils';
 
 export type WorkStatus = {
@@ -10,6 +10,12 @@ export type WorkStatus = {
     headCommit: string | null;
     reviewRange: string | null;
 };
+
+export type WorkStartOptions =
+    | { mode: 'in-place' }
+    | { mode: 'linked'; carry: boolean | (() => boolean) };
+
+export type WorkStartResult = { branch: string; path: string };
 
 export type WorkMergeResult =
     | { branch: string; mainCommit: string; complete: true }
@@ -26,44 +32,75 @@ export type WorkMergeResult =
 const workPrefix = 'coderail/work/';
 const mainBranchRef = 'refs/heads/main';
 const originMainRef = 'refs/remotes/origin/main';
-const decoder = new TextDecoder();
+const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+
+type GitMode = 'allow-missing' | 'allow-stderr';
+
+async function gitOutput(
+    cwd: string,
+    signal: AbortSignal,
+    args: string[],
+    mode?: Exclude<GitMode, 'allow-missing'>,
+    environment?: Record<string, string>,
+): Promise<Uint8Array>;
+async function gitOutput(
+    cwd: string,
+    signal: AbortSignal,
+    args: string[],
+    mode?: GitMode,
+    environment?: Record<string, string>,
+): Promise<Uint8Array | null>;
+async function gitOutput(
+    cwd: string,
+    signal: AbortSignal,
+    args: string[],
+    mode?: GitMode,
+    environment?: Record<string, string>,
+): Promise<Uint8Array | null> {
+    signal.throwIfAborted();
+    const result = await new Deno.Command('git', {
+        cwd,
+        args,
+        signal,
+        clearEnv: environment !== undefined,
+        env: { ...environment, GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1' },
+        stdin: 'null',
+    }).output();
+    signal.throwIfAborted();
+
+    const stderr = decoder.decode(result.stderr).trim();
+    if (mode === 'allow-missing' && result.code === 1 && stderr === '') {
+        return null;
+    }
+    if (result.success && (stderr === '' || mode === 'allow-stderr')) {
+        return result.stdout;
+    }
+    throw new Error(`Git ${args[0]} failed (exit ${result.code}): ${stderr}`);
+}
 
 async function git(
     cwd: string,
     signal: AbortSignal,
     args: string[],
     mode: 'allow-missing',
+    environment?: Record<string, string>,
 ): Promise<string | null>;
 async function git(
     cwd: string,
     signal: AbortSignal,
     args: string[],
     mode?: 'allow-stderr',
+    environment?: Record<string, string>,
 ): Promise<string>;
 async function git(
     cwd: string,
     signal: AbortSignal,
     args: string[],
     mode?: 'allow-missing' | 'allow-stderr',
+    environment?: Record<string, string>,
 ): Promise<string | null> {
-    signal.throwIfAborted();
-    const result = await new Deno.Command('git', {
-        cwd,
-        args,
-        signal,
-        env: { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1' },
-        stdin: 'null',
-    }).output();
-    signal.throwIfAborted();
-
-    const stderr = decoder.decode(result.stderr).trim();
-    if (result.success && (stderr === '' || mode === 'allow-stderr')) {
-        return decoder.decode(result.stdout).trimEnd();
-    }
-    if (mode === 'allow-missing' && result.code === 1 && stderr === '') {
-        return null;
-    }
-    throw new Error(`Git ${args[0]} failed (exit ${result.code}): ${stderr}`);
+    const output = await gitOutput(cwd, signal, args, mode, environment);
+    return output === null ? null : decoder.decode(output).trimEnd();
 }
 
 function isWorkBranch(branch: string): boolean {
@@ -183,14 +220,22 @@ export async function getWorkStatus(cwd: string, signal: AbortSignal): Promise<W
 }
 
 export async function startWork(
-    cwd: string,
+    directory: string,
     workName: string,
+    options: WorkStartOptions,
     signal: AbortSignal,
-): Promise<string> {
-    await requireWorkingTree(cwd, signal, 'Starting work');
+): Promise<WorkStartResult> {
+    await requireWorkingTree(directory, signal, 'Starting work');
     const slug = Text.slugify(workName);
     if (slug === '') {
         throw new Error('The work name normalizes to an empty slug.');
+    }
+    const cwd = decoder
+        .decode(await gitOutput(directory, signal, ['rev-parse', '--show-toplevel']))
+        .slice(0, -1);
+    const branch = `${workPrefix}${slug}`;
+    if (options.mode === 'linked') {
+        return await startLinkedWork(cwd, branch, slug, options.carry, signal);
     }
 
     const branchRef = await git(cwd, signal, ['symbolic-ref', '--quiet', 'HEAD'], 'allow-missing');
@@ -206,7 +251,23 @@ export async function startWork(
     if (head === null) {
         throw new Error('Starting work requires at least one commit on the current branch.');
     }
-    const branch = `${workPrefix}${slug}`;
+    await requireNewWorkBranch(cwd, branch, signal);
+    await requireCleanWorkingTree(cwd, signal, 'Starting work');
+
+    await git(
+        cwd,
+        signal,
+        ['switch', '--create', branch, '--track=direct', branchRef],
+        'allow-stderr',
+    );
+    return { branch, path: cwd };
+}
+
+async function requireNewWorkBranch(
+    cwd: string,
+    branch: string,
+    signal: AbortSignal,
+): Promise<void> {
     const existing = await git(
         cwd,
         signal,
@@ -216,15 +277,231 @@ export async function startWork(
     if (existing !== null) {
         throw new Error(`Branch "${branch}" already exists.`);
     }
-    await requireCleanWorkingTree(cwd, signal, 'Starting work');
+}
 
-    await git(
+async function startLinkedWork(
+    cwd: string,
+    branch: string,
+    slug: string,
+    carry: boolean | (() => boolean),
+    signal: AbortSignal,
+): Promise<WorkStartResult> {
+    const main = await git(
         cwd,
         signal,
-        ['switch', '--create', branch, '--track=direct', branchRef],
-        'allow-stderr',
+        ['rev-parse', '--verify', '--quiet', `${mainBranchRef}^{commit}`],
+        'allow-missing',
     );
-    return branch;
+    if (main === null) {
+        throw new Error('Starting linked work requires a committed local main branch.');
+    }
+    await requireNewWorkBranch(cwd, branch, signal);
+    const listing = await git(cwd, signal, ['worktree', 'list', '--porcelain', '-z']);
+    const primary = listing.slice('worktree '.length, listing.indexOf('\0'));
+    const parent = `${primary}.worktrees`;
+    const path = join(parent, slug);
+
+    const shouldCarry =
+        typeof carry === 'boolean'
+            ? carry
+            : (await git(cwd, signal, [
+                  'status',
+                  '--porcelain=v1',
+                  '-z',
+                  '--untracked-files=normal',
+                  '--ignore-submodules=none',
+              ])) !== '' && carry();
+    const pending = shouldCarry ? await readPendingWork(cwd, signal) : null;
+    // Repository-local variables can point Git back at the invoking checkout or index.
+    const environment = Deno.env.toObject();
+    const localVariables = await git(cwd, signal, ['rev-parse', '--local-env-vars']);
+    for (const variable of localVariables.split('\n')) {
+        delete environment[variable];
+    }
+
+    await Deno.mkdir(parent, { recursive: true });
+    if (!(await Deno.lstat(parent)).isDirectory) {
+        throw new Error(`Worktree parent "${parent}" is not a directory.`);
+    }
+    // Reserve the destination since Git accepts an existing empty directory.
+    await Deno.mkdir(path).catch((error: unknown) => {
+        throw new Error(`Worktree destination "${path}" must be unoccupied and writable.`, {
+            cause: error,
+        });
+    });
+
+    try {
+        await git(
+            cwd,
+            signal,
+            ['worktree', 'add', '--track', '-b', branch, '--', path, mainBranchRef],
+            'allow-stderr',
+            environment,
+        );
+        if (pending !== null) {
+            await applyPendingWork(path, pending, environment, signal);
+        }
+    } catch (error) {
+        throw new Error(
+            `Could not finish starting linked work on "${branch}" at "${path}". ` +
+                'Inspect that path and branch for retained work before retrying.',
+            { cause: error },
+        );
+    }
+    return { branch, path };
+}
+
+type UntrackedWorkFile = { path: string } & (
+    | { contents: Uint8Array; mode: number | null }
+    | { link: string }
+);
+
+type PendingWork = {
+    patches: { bytes: Uint8Array; staged: boolean }[];
+    intentToAdd: string[];
+    untracked: UntrackedWorkFile[];
+};
+
+async function readPendingWork(cwd: string, signal: AbortSignal): Promise<PendingWork> {
+    const status = await git(cwd, signal, [
+        'status',
+        '--porcelain=v2',
+        '-z',
+        '--no-renames',
+        '--untracked-files=no',
+        '--ignore-submodules=none',
+    ]);
+    const intentToAdd: string[] = [];
+    for (const entry of status.split('\0')) {
+        if (entry.startsWith('u ')) {
+            throw new Error('Resolve pending merge conflicts before carrying changes.');
+        }
+        const submodule = /^1 .[^.] S... (?:\S+ ){5}(.+)$/s.exec(entry);
+        if (submodule !== null) {
+            throw new Error(`Cannot carry unstaged changes in submodule "${submodule[1]}".`);
+        }
+        const intent = /^1 \.A \S+ (?:\S+ ){5}(.+)$/s.exec(entry);
+        if (intent?.[1] !== undefined) {
+            intentToAdd.push(intent[1]);
+        }
+    }
+    const diff = [
+        'diff',
+        '--binary',
+        '--full-index',
+        '--no-renames',
+        '--no-color',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--no-relative',
+        '--src-prefix=a/',
+        '--dst-prefix=b/',
+        '--submodule=short',
+        '--ignore-submodules=none',
+        '--ita-invisible-in-index',
+    ];
+    const patches: { bytes: Uint8Array; staged: boolean }[] = [];
+    for (const staged of [true, false]) {
+        const args = staged ? [...diff, '--cached'] : diff;
+        const bytes = await gitOutput(cwd, signal, args, 'allow-stderr');
+        if (bytes.length > 0) {
+            patches.push({ bytes, staged });
+        }
+    }
+    const paths = await git(cwd, signal, ['ls-files', '--others', '--exclude-standard', '-z']);
+    const untracked: UntrackedWorkFile[] = [];
+    for (const path of paths.split('\0').filter(Boolean)) {
+        signal.throwIfAborted();
+        const source = join(cwd, path);
+        const info = await Deno.lstat(source);
+        if (info.isSymlink) {
+            untracked.push({ path, link: await Deno.readLink(source) });
+        } else if (info.isFile) {
+            untracked.push({ path, mode: info.mode, contents: await Deno.readFile(source) });
+        } else {
+            throw new Error(`Cannot carry untracked path "${path}". Expected a file or symlink.`);
+        }
+    }
+    return { patches, intentToAdd, untracked };
+}
+
+async function applyPendingWork(
+    cwd: string,
+    pending: PendingWork,
+    environment: Record<string, string>,
+    signal: AbortSignal,
+): Promise<void> {
+    for (const { bytes, staged } of pending.patches) {
+        const file = await Deno.makeTempFile();
+        try {
+            await Deno.writeFile(file, bytes);
+            const index = staged ? ['--index'] : [];
+            await git(
+                cwd,
+                signal,
+                ['apply', '--whitespace=nowarn', ...index, '--', file],
+                'allow-stderr',
+                environment,
+            );
+        } finally {
+            await Deno.remove(file);
+        }
+    }
+    if (pending.intentToAdd.length > 0) {
+        await git(
+            cwd,
+            signal,
+            [
+                '--literal-pathspecs',
+                'add',
+                '--intent-to-add',
+                '--force',
+                '--',
+                ...pending.intentToAdd,
+            ],
+            'allow-stderr',
+            environment,
+        );
+    }
+    for (const file of pending.untracked) {
+        signal.throwIfAborted();
+        await writeUntrackedWorkFile(cwd, file);
+    }
+    for (const { path } of pending.untracked) {
+        const ignored = await git(
+            cwd,
+            signal,
+            ['check-ignore', '--quiet', '--', `./${path}`],
+            'allow-missing',
+            environment,
+        );
+        if (ignored !== null) {
+            throw new Error(`Carried file "${path}" is ignored in the new checkout.`);
+        }
+    }
+}
+
+async function writeUntrackedWorkFile(cwd: string, file: UntrackedWorkFile): Promise<void> {
+    const target = join(cwd, file.path);
+    const parent = relative(cwd, dirname(target));
+    let directory = cwd;
+    for (const part of parent.split(SEPARATOR).filter(Boolean)) {
+        directory = join(directory, part);
+        await Deno.mkdir(directory, { recursive: true });
+        if (!(await Deno.lstat(directory)).isDirectory) {
+            throw new Error(
+                `Cannot carry "${file.path}" through "${directory}". Expected a directory.`,
+            );
+        }
+    }
+    if ('link' in file) {
+        await Deno.symlink(file.link, target);
+    } else {
+        await Deno.writeFile(target, file.contents, {
+            createNew: true,
+            mode: file.mode ?? undefined,
+        });
+    }
 }
 
 async function branchTip(cwd: string, signal: AbortSignal, ref: string): Promise<string | null> {

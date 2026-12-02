@@ -92,14 +92,19 @@ formatter, linter, type checker, and tests before starting implementation.
 
 See [project setup](docs/COMMANDS.md#start-a-project) for the commands.
 
-From a clean local `main` checkout, run `cr work start <name>` to create a work
-branch. Use `cr work` to find the committed changes to review. It compares with
-cached `origin/main` or local `main`, regardless of upstream tracking. Pull
-requests target `main`. See [work branches and review ranges](docs/COMMANDS.md#review-work).
+Run `cr work start "Some work TITLe!"` to create a linked checkout from
+committed local `main`. Enter the printed checkout before exploration and ticket
+creation. If work has already started, use the carry prompt or pass `--yes` to
+copy pending changes or `--no` to start fresh. Use `--no-worktree` to switch
+branches in a clean local `main` checkout.
+
+Use `cr work` to find the committed changes to review. It compares with cached
+`origin/main` or local `main`, regardless of upstream tracking. Pull requests
+target `main`. See [work branches and review ranges](docs/COMMANDS.md#review-work).
 
 ### 2. Explore the idea
 
-Start an agent session in your project and invoke `explore` with your goal—for
+Start an agent session in the work checkout and invoke `explore` with your goal—for
 example, “Add search to the documentation.” Work with the agent to clarify the
 outcome, scope, behavior, and important interfaces. The agent investigates the
 existing code and records agreed decisions and verification expectations in an

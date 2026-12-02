@@ -159,23 +159,39 @@ See [diagnosing setup problems](INSTALLATION.md#diagnosing-setup-problems).
 
 ## Review work
 
-Start from local `main` with at least one commit and a clean working tree.
-Commit or stash staged, unstaged, and untracked changes, including changes in
-submodules. Ignored files can stay. Run the following commands to create work
-and inspect its review range.
+Start new work with a quoted title. By default, Coderail creates a linked
+checkout from the committed tip of local `main`. The branch tracks local
+`main` and the invoking checkout keeps its branch, files, and index.
 
 ```sh
-git switch main
-cr work start internal/archive-history
+cr work start "Some work TITLe!"
+# Change into the absolute checkout path printed by Coderail.
 cr work
 ```
 
-This switches to `coderail/work/internal-archive-history` and sets its
-upstream to local `main`. Work names are lowercased,
-accents and unsupported punctuation are stripped, and spaces and slashes
-become hyphens. Start rejects names that normalize to an empty string or
-collide with an existing branch. To start another work branch, first switch
-to `main`.
+The example creates `coderail/work/some-work-title` in
+`<repo>.worktrees/some-work-title` beside the primary checkout. Titles are
+lowercased, accents and unsupported punctuation are stripped, and spaces
+and slashes become hyphens. Start rejects an empty slug, an existing branch,
+and an occupied destination.
+
+Enter the printed checkout before exploration and ticket creation. A fresh
+checkout sees the files committed at its starting point. If work has already
+started, Coderail asks whether to carry pending changes from the entire
+invoking checkout, including untracked ideas and staged and unstaged edits.
+Ignored untracked files stay in the original checkout. Use `--yes` to carry
+changes or `--no` to start fresh. Provide one of these flags when changes
+exist and prompting is unavailable.
+
+If creation or carry fails after setup begins, inspect the reported checkout
+path and branch with `git worktree list` and `git status` in the retained
+checkout. Use `git status --ignored` to find files ignored there. Resolve
+conflicts or save any needed changes before removing the worktree and branch
+with Git and retrying.
+
+Run `cr work start --no-worktree "Some work TITLe!"` to switch branches in
+the current checkout. This requires committed local `main` checked out with
+a clean working tree, including submodules. Ignored files can stay.
 
 While on the work branch, `git push origin HEAD` publishes it while keeping its
 configured upstream. Pull requests target `main`.
@@ -205,13 +221,13 @@ staging files leaves the committed range unchanged.
 Substitute the two reported commit IDs into `git diff <base> <head>` to see
 the aggregate patch.
 
-Run `cr work merge` from a clean work branch to publish its original commits
-to `origin/main` and finish the work. The command uses Git authentication and
-works with or without a pull request. The work tip must match the published
-work branch if one exists. The work tip must already be in the remote
-`main` history or be able to fast-forward it. Local `main` must exist, be
-able to fast-forward to the result, and be free of other worktree checkouts and
-in-progress Git operations that reserve it.
+For in-place work, run `cr work merge` from the clean work branch to publish
+its original commits to `origin/main` and finish the work. The command uses
+Git authentication and works with or without a pull request. The work tip
+must match the published work branch if one exists. The work tip must already
+be in the remote `main` history or be able to fast-forward it. Local `main`
+must exist, be able to fast-forward to the result, and be free of other
+worktree checkouts and in-progress Git operations that reserve it.
 Origin must have one push destination.
 
 The command leaves local `main` checked out at the published commit and removes

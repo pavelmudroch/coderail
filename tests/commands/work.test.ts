@@ -279,6 +279,7 @@ Deno.test('work help and usage errors work outside a Git repository', async () =
         const help = [
             { args: ['--help'], usage: '  work                 Show the current work context' },
             { args: ['work', '--help', '--bad'], usage: 'cr work [--help] [--json] [<command>]' },
+            { args: ['work', '--help'], usage: 'Create a work branch in a linked worktree.' },
             { args: ['work', '-h'], usage: 'cr work [--help] [--json] [<command>]' },
             { args: ['work', 'start', '-h'], usage: 'cr work start [--help] <work-name>' },
             { args: ['work', 'merge', '-h'], usage: 'cr work merge [--help]' },

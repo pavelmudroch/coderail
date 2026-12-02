@@ -29,9 +29,9 @@ Before creating any tickets:
 
 1. Inspect the current work context using `cr work --json`.
 2. If already on a work branch, continue within the existing work.
-3. Otherwise, derive a concise work name from the implementation context and ask the user whether to start new work from local `main` or continue on the current branch.
-4. If the user chooses new work, require a clean working tree, switch to the existing local `main` if needed, and invoke `cr work start <work-name>`.
-5. If work creation fails, report failure and do not proceed with ticket creation.
+3. Otherwise, derive a concise work title and ask the user whether to start a linked checkout from committed local `main` or continue on the current branch.
+4. If the user chooses new work, invoke `cr work start "Some work TITLe!"` with the chosen title. This example creates `<repo>.worktrees/some-work-title` next to the primary checkout. A fresh checkout sees committed files at its starting point. If planning has begun, use the carry prompt or pass the user's choice as `--yes` to copy pending changes, including ideas, or `--no` to start fresh. Use `--no-worktree` for an in-place start from clean local `main`.
+5. Enter the reported checkout before exploration or ticket creation. If work creation fails, inspect the reported branch and checkout before retrying and wait for a successful start before creating tickets.
 
 ## Completion
 
