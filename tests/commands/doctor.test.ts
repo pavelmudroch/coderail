@@ -979,11 +979,11 @@ Deno.test(
                     captured.stdout.length = 0;
                     // Start with a conflicting level to exercise direct bootstrap callers.
                     Log.level = scenario.early ? 'quiet' : 'verbose';
-                    const operations: { path: string; notices: string; output: string }[] = [];
+                    const operations: { path: string; stderr: string; output: string }[] = [];
                     const observe = (path: string | URL): void => {
                         operations.push({
                             path: String(path),
-                            notices: captured.stderr.join(''),
+                            stderr: captured.stderr.join(''),
                             output: captured.stdout.join(''),
                         });
                     };
@@ -1056,9 +1056,9 @@ Deno.test(
                     for (const path of earlyPaths) {
                         const operation = operations.find((operation) => operation.path === path);
                         expect(operation, path).toBeDefined();
-                        expect(operation?.notices.includes(path), path).toBe(scenario.early);
+                        expect(operation?.stderr.includes(path), path).toBe(scenario.early);
                     }
-                    const notices = captured.stderr.join('');
+                    const stderr = captured.stderr.join('');
                     if (scenario.early) {
                         for (const context of [
                             'installation',
@@ -1068,10 +1068,10 @@ Deno.test(
                             'local claude',
                             'Environment',
                         ]) {
-                            expect(notices.toLowerCase()).toContain(context.toLowerCase());
+                            expect(stderr.toLowerCase()).toContain(context.toLowerCase());
                         }
                         if (standalone) {
-                            expect(notices).toContain(join(root, 'bin'));
+                            expect(stderr).toContain(join(root, 'bin'));
                         }
                     }
                     const candidate = join(
@@ -1083,7 +1083,7 @@ Deno.test(
                         expect(
                             operations
                                 .find((operation) => operation.path === candidate)
-                                ?.notices.includes(candidate),
+                                ?.stderr.includes(candidate),
                         ).toBe(scenario.late);
                         expect(Deno.exitCode).toBe(1);
                         expect(captured.stdout.join('')).toContain(
@@ -1092,14 +1092,14 @@ Deno.test(
                     } else {
                         expect(Deno.exitCode).toBe(1);
                         expect(captured.stdout.join('')).toContain('Invalid configuration');
-                        expect(notices.includes('executable')).toBe(scenario.late);
+                        expect(stderr.includes('executable')).toBe(scenario.late);
                     }
                     expect(captured.stdout.join('')).toContain('Manual fix:');
-                    expect(captured.stdout.join('')).not.toContain('notice:');
-                    expect(notices).not.toContain('Failure:');
-                    expect(notices).not.toContain('Manual fix:');
+                    expect(captured.stdout.join('')).not.toContain('debug:');
+                    expect(stderr).not.toContain('Failure:');
+                    expect(stderr).not.toContain('Manual fix:');
                     if (!scenario.early && !scenario.late) {
-                        expect(notices).toBe('');
+                        expect(stderr).toBe('');
                     }
                 }
             }

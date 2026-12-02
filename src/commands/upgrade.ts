@@ -185,12 +185,12 @@ export class Upgrade implements Command<UpgradeArguments> {
             if (progress !== undefined) {
                 Log.info(`Completed writes (${progress.written.length})`);
                 for (const path of progress.written) {
-                    Log.notice(`"${join(root, path)}"`);
+                    Log.debug(`"${join(root, path)}"`);
                 }
 
                 Log.info(`Completed removals (${progress.removed.length})`);
                 for (const path of progress.removed) {
-                    Log.notice(`"${join(root, path)}"`);
+                    Log.debug(`"${join(root, path)}"`);
                 }
 
                 Log.info(`Manifest saved: ${progress.manifestSaved ? 'yes' : 'no'}`);
@@ -205,7 +205,7 @@ export class Upgrade implements Command<UpgradeArguments> {
                 .map((action) => action.file.path);
             Log.info(`Skipped (${skipped.length})`);
             for (const path of skipped) {
-                Log.notice(`"${join(root, path)}"`);
+                Log.debug(`"${join(root, path)}"`);
             }
         };
         const fetcher: typeof fetch = (input, init) => {

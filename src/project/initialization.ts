@@ -34,7 +34,7 @@ async function ensureConfig(
         if (!fileInfo.isFile && !fileInfo.isSymlink) {
             throw new Error(`Expected "${filePath}" to be a file or a symlink.`);
         }
-        Log.notice(`Found existing configuration file at "${filePath}".`);
+        Log.debug(`Found existing configuration file at "${filePath}".`);
     } catch (error) {
         signal.throwIfAborted();
         if (!(error instanceof Deno.errors.NotFound)) {
@@ -43,7 +43,7 @@ async function ensureConfig(
         signal.throwIfAborted();
         await writeInitialization(filePath, defaultConfigContent(), signal, collected, preview);
         if (!preview) {
-            Log.notice(`Created new configuration file at "${filePath}".`);
+            Log.debug(`Created new configuration file at "${filePath}".`);
         }
     }
     signal.throwIfAborted();

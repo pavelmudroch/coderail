@@ -206,7 +206,7 @@ async function installation(run: (root: string) => Promise<void>): Promise<void>
     const temp = await Deno.makeTempDir();
     const original = {
         info: Log.info,
-        notice: Log.notice,
+        debug: Log.debug,
         progress: Log.progress,
         output: Log.output,
         warn: Log.warn,
@@ -233,7 +233,7 @@ async function installation(run: (root: string) => Promise<void>): Promise<void>
 }
 
 function captureLog(messages: string[]): void {
-    for (const level of ['info', 'notice', 'output', 'warn', 'error'] as const) {
+    for (const level of ['info', 'debug', 'output', 'warn', 'error'] as const) {
         Log[level] = (...values) => {
             messages.push(values.map(String).join(' '));
         };
@@ -747,7 +747,7 @@ Deno.test(
                 const warnings: string[] = [];
                 const errors: string[] = [];
                 Log.info = (message) => messages.push(String(message));
-                Log.notice = (message) => messages.push(String(message));
+                Log.debug = (message) => messages.push(String(message));
                 Log.output = (message) => messages.push(String(message));
                 Log.warn = (message) => warnings.push(String(message));
                 Log.error = (message) => errors.push(String(message));

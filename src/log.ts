@@ -1,9 +1,9 @@
 import { confirm, type ConfirmOptions } from './log/confirm.ts';
+import { debug } from './log/debug.ts';
 import { error } from './log/error.ts';
 import { cyan, dim, gray, green, magenta, orange, red, yellow } from './log/helpers/ansi.ts';
 import { context } from './log/helpers/context.ts';
 import { info } from './log/info.ts';
-import { notice } from './log/notice.ts';
 import { output } from './log/output.ts';
 import { type Progress, ProgressImpl } from './log/progress.ts';
 import { type Spinner, SpinnerImpl } from './log/spinner.ts';
@@ -85,10 +85,10 @@ export interface Log {
      */
     trace(...messages: unknown[]): void;
     /**
-     * Logs a notice message to stderr.
+     * Logs a debug message to stderr.
      * @param messages A messages to display
      */
-    notice(...messages: unknown[]): void;
+    debug(...messages: unknown[]): void;
     /**
      * Logs an info message to stderr.
      * @param messages A messages to display
@@ -150,7 +150,7 @@ export const Log: Log = {
         context.nonInteractive = value;
     },
     trace: (..._messages: unknown[]) => {},
-    notice,
+    debug,
     info,
     warn,
     error,

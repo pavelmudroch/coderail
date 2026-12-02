@@ -69,7 +69,7 @@ export async function diagnoseConfiguration(
     const configuration = createConfiguration();
     const errors: ConfigurationDiagnostic[] = [];
     async function readConfiguration(path: string): Promise<Partial<Configuration>> {
-        Log.notice(`Reading configuration source "${path}".`);
+        Log.debug(`Reading configuration source "${path}".`);
         let info: Deno.FileInfo;
         try {
             info = await Deno.stat(path);
@@ -92,7 +92,7 @@ export async function diagnoseConfiguration(
         path?: string,
     ): Promise<void> {
         signal?.throwIfAborted();
-        Log.notice(`Validating ${source}${path === undefined ? '' : ` at "${path}"`}.`);
+        Log.debug(`Validating ${source}${path === undefined ? '' : ` at "${path}"`}.`);
         try {
             mergeConfiguration(configuration, await read());
             signal?.throwIfAborted();

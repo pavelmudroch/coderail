@@ -30,7 +30,7 @@ async function check(signal: AbortSignal, settings?: InstallationSettings): Prom
         manual = recovery,
     ): Promise<void> {
         signal.throwIfAborted();
-        Log.notice(
+        Log.debug(
             `Checking ${message.toLowerCase()}${details.map(({ value }) => ` "${value}"`).join('')}.`,
         );
         try {
@@ -58,7 +58,7 @@ async function check(signal: AbortSignal, settings?: InstallationSettings): Prom
             path: '',
         };
         entryDetails.push({ label: 'Entry', value: resolved.entryPath });
-        Log.notice(`Resolving installation entry "${resolved.entryPath}".`);
+        Log.debug(`Resolving installation entry "${resolved.entryPath}".`);
         root = dirname(dirname(await Deno.realPath(resolved.entryPath)));
     });
     if (!root || !resolved) {
@@ -71,7 +71,7 @@ async function check(signal: AbortSignal, settings?: InstallationSettings): Prom
     const location = resolved;
     const resourceRoot = resolved.standalone ? root : join(root, 'assets');
     async function resources(path: string): Promise<void> {
-        Log.notice(`Reading installation resource directory "${path}".`);
+        Log.debug(`Reading installation resource directory "${path}".`);
         for await (const entry of Deno.readDir(path)) {
             const target = join(path, entry.name);
             await attempt(
@@ -123,7 +123,7 @@ async function check(signal: AbortSignal, settings?: InstallationSettings): Prom
         'Distribution manifest unavailable or invalid',
         [{ label: 'File', value: manifestPath }],
         async () => {
-            Log.notice(`Inspecting distribution manifest "${manifestPath}".`);
+            Log.debug(`Inspecting distribution manifest "${manifestPath}".`);
             const info = await Deno.stat(manifestPath);
             signal.throwIfAborted();
             if (!info.isFile) {
@@ -166,7 +166,7 @@ async function check(signal: AbortSignal, settings?: InstallationSettings): Prom
                 'Distribution owned file differs from manifest',
                 [{ label: 'File', value: path }],
                 async () => {
-                    Log.notice(`Inspecting installation owned file "${path}".`);
+                    Log.debug(`Inspecting installation owned file "${path}".`);
                     const results = await InstallManifest.inspect(installationRoot, {
                         version: 1,
                         files: [file],
@@ -189,9 +189,9 @@ async function check(signal: AbortSignal, settings?: InstallationSettings): Prom
         { label: 'Expected target directory', value: libexec },
     ];
     await attempt('Installation launcher unavailable', launcherDetails, async () => {
-        Log.notice(`Resolving installation launcher in "${bin}".`);
+        Log.debug(`Resolving installation launcher in "${bin}".`);
         const target = await launcherTarget(installationRoot, location.windows);
-        Log.notice(`Inspecting launcher target "${target ?? 'unavailable'}".`);
+        Log.debug(`Inspecting launcher target "${target ?? 'unavailable'}".`);
         if (target) {
             launcherDetails.push({ label: 'Target', value: target });
         }
@@ -210,7 +210,7 @@ async function check(signal: AbortSignal, settings?: InstallationSettings): Prom
         'Installation bin missing from PATH',
         [{ label: 'Expected PATH entry', value: bin }],
         () => {
-            Log.notice(`Checking installation bin "${bin}" in PATH.`);
+            Log.debug(`Checking installation bin "${bin}" in PATH.`);
             const normalize = (value: string): string => {
                 const path = value.replace(/[\\/]+$/, '');
                 return location.windows ? path.replaceAll('/', '\\').toLowerCase() : path;
@@ -249,7 +249,7 @@ async function checkInstructions(
             'Check the harness home override and file access permissions. Restore a valid instruction manifest; review installed files before removing invalid ownership metadata.',
             `Check access permissions and rerun "cr install${target.scope === 'local' ? ' --local' : ''} --force ${name}"${target.scope === 'local' ? ` from the project root` : ''}; review owned file changes before overwriting.`,
         ];
-        Log.notice(
+        Log.debug(
             `Resolving ${label}${target.scope === 'local' ? ` in "${target.projectRoot}"` : ''}.`,
         );
         try {
@@ -259,7 +259,7 @@ async function checkInstructions(
             }
             const path = join(connector.home, Path.INSTALL_MANIFEST_NAME);
             manifestPath = path;
-            Log.notice(`Inspecting ${label} manifest "${path}" (home "${connector.home}").`);
+            Log.debug(`Inspecting ${label} manifest "${path}" (home "${connector.home}").`);
             let manifest: Manifest | null;
             try {
                 const info = await Deno.lstat(path);
@@ -282,7 +282,7 @@ async function checkInstructions(
             for (const file of manifest.files) {
                 signal.throwIfAborted();
                 const owned = join(connector.home, file.path);
-                Log.notice(`Inspecting ${label} owned file "${owned}".`);
+                Log.debug(`Inspecting ${label} owned file "${owned}".`);
                 try {
                     // Inspect first to retain manifest path/type and ancestor validation.
                     const results = await InstallManifest.inspect(connector.home, {

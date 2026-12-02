@@ -22,16 +22,16 @@ export async function createContext(
         throw new Error(`Working directory "${currentWorkingDirectory}" is not a directory.`);
     }
 
-    Log.notice(`Resolving runtime context for working directory "${currentWorkingDirectory}".`);
+    Log.debug(`Resolving runtime context for working directory "${currentWorkingDirectory}".`);
     const entryPath = Deno.build.standalone ? Deno.execPath() : fromFileUrl(Deno.mainModule);
     const installRoot = dirname(dirname(await Deno.realPath(entryPath)));
-    Log.notice(`Resolved install root at "${installRoot}".`);
+    Log.debug(`Resolved install root at "${installRoot}".`);
     // Upgrade helpers must preserve libexec/<executable> beneath the physical install root.
     // Discovery needs neither a manifest nor a launcher, including during bootstrap.
     const resourceRoot = Deno.build.standalone ? installRoot : join(installRoot, 'assets');
     const repositoryRoot = await findRepositoryRoot(currentWorkingDirectory);
     if (repositoryRoot !== undefined) {
-        Log.notice(`Resolved repository root at "${repositoryRoot}".`);
+        Log.debug(`Resolved repository root at "${repositoryRoot}".`);
     }
 
     if (repositoryRoot === undefined && command.requiresInit) {

@@ -61,7 +61,7 @@ export async function runChecks(
     let failedFiles = 0;
     signal.throwIfAborted();
     for (const path of files) {
-        Log.notice(`Checking file "${path}"`);
+        Log.debug(`Checking file "${path}"`);
         const result: FileResult = { path, status: 'skipped', commands: [] };
         for (const rule of rules) {
             signal.throwIfAborted();

@@ -368,7 +368,7 @@ commands = [${JSON.stringify([...check.slice(0, -1), '${extension}'])}]
                     'Cleanup ok',
                     `  ${JSON.stringify(post)} ok`,
                 ]);
-                const lines = err.split('\n').filter((line) => line && !line.startsWith('notice:'));
+                const lines = err.split('\n').filter((line) => line && !line.startsWith('debug:'));
                 expect(lines).toEqual([
                     JSON.stringify(pre),
                     'pre output',

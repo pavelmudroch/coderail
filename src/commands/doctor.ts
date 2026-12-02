@@ -95,18 +95,18 @@ export class Doctor implements Command {
             Log.level = bootstrap.logLevel;
             Log.noColor = bootstrap.noColor;
             Log.nonInteractive = bootstrap.nonInteractive;
-            Log.notice(`Checking installation before project diagnostics (cwd "${cwd}").`);
+            Log.debug(`Checking installation before project diagnostics (cwd "${cwd}").`);
             const report = await Installation.check(input.signal);
             input.signal.throwIfAborted();
-            Log.notice('Resolving installation and configuration paths.');
+            Log.debug('Resolving installation and configuration paths.');
             let installRoot: string | undefined;
             try {
                 const entry = Deno.build.standalone
                     ? Deno.execPath()
                     : fromFileUrl(Deno.mainModule);
-                Log.notice(`Resolving configuration installation root from "${entry}".`);
+                Log.debug(`Resolving configuration installation root from "${entry}".`);
                 installRoot = dirname(dirname(await Deno.realPath(entry)));
-                Log.notice(
+                Log.debug(
                     `Using installation root "${installRoot}" for configuration diagnostics.`,
                 );
             } catch {
@@ -120,18 +120,18 @@ export class Doctor implements Command {
             if (!Deno.build.standalone && installRoot !== undefined) {
                 validationRoots.push(installRoot);
             }
-            Log.notice(`Discovering project from cwd "${cwd}".`);
+            Log.debug(`Discovering project from cwd "${cwd}".`);
             const discovery = await Project.discover(cwd, input.signal);
             report.failures.push(...discovery.failures);
             report.skipped.push(...discovery.skipped);
             if (discovery.repositoryRoot !== undefined) {
                 repositoryRoots.push(discovery.repositoryRoot);
-                Log.notice(`Checking project "${discovery.repositoryRoot}".`);
+                Log.debug(`Checking project "${discovery.repositoryRoot}".`);
                 const project = await Project.check(discovery.repositoryRoot, input.signal);
                 report.failures.push(...project.failures);
                 report.skipped.push(...project.skipped);
             }
-            Log.notice(`Diagnosing configuration for cwd "${cwd}".`);
+            Log.debug(`Diagnosing configuration for cwd "${cwd}".`);
             const { configuration, errors } = await Conf.diagnoseConfiguration(
                 { installRoot, repositoryRoots, validationRoots },
                 global,
@@ -168,7 +168,7 @@ export class Doctor implements Command {
             Log.level = configuration.logLevel;
             Log.noColor = configuration.noColor;
             Log.nonInteractive = configuration.nonInteractive;
-            Log.notice(
+            Log.debug(
                 `Checking configured harness executable (${configuration.defaultHarness ?? 'no harness configured'}).`,
             );
             const executable = await Project.checkExecutable(

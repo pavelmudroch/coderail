@@ -16,7 +16,7 @@ export async function runRepairs(
     const results: DoctorRepairResult[] = [];
     for (const action of actions) {
         signal.throwIfAborted();
-        Log.notice(`Repairing: ${action.description}`);
+        Log.debug(`Repairing: ${action.description}`);
         const result: DoctorRepairResult = { key: action.key, description: action.description };
         try {
             await action.apply(signal);

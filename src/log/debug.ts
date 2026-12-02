@@ -3,12 +3,12 @@ import { context } from './helpers/context.ts';
 import { stringifyMessages } from './helpers/stringifyMessages.ts';
 import { writeSync } from './helpers/write-sync.ts';
 
-export function notice(...messages: unknown[]): void {
+export function debug(...messages: unknown[]): void {
     if (context.logLevel !== 'verbose') {
         return;
     }
 
-    const messageString = `notice: ${stringifyMessages(messages)}`;
+    const messageString = `debug: ${stringifyMessages(messages)}`;
     writeSync(Deno.stderr, `${gray(messageString)}${clear()}\n`);
     context.currentLiveUiItem?.redraw();
 }

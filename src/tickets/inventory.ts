@@ -84,7 +84,7 @@ export async function readTicketInventory(
     for (const status of statuses) {
         signal.throwIfAborted();
         const folder = join(directory, status);
-        Log.notice(`Discovering ticket files "${folder}".`);
+        Log.debug(`Discovering ticket files "${folder}".`);
         try {
             for await (const entry of Deno.readDir(folder)) {
                 signal.throwIfAborted();
@@ -92,7 +92,7 @@ export async function readTicketInventory(
                     continue;
                 }
                 const path = join(folder, entry.name);
-                Log.notice(`Checking ticket metadata and placement "${path}".`);
+                Log.debug(`Checking ticket metadata and placement "${path}".`);
                 let filenameFinding: InventoryFinding | undefined;
                 if (!ticketFilenamePattern.test(entry.name)) {
                     filenameFinding = fail(

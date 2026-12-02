@@ -122,7 +122,7 @@ async function setupUninstall(
     const original = {
         get: Harness.get,
         output: Log.output,
-        notice: Log.notice,
+        debug: Log.debug,
         error: Log.error,
         remove: Deno.remove,
         save: InstallManifest.save,
@@ -149,7 +149,7 @@ async function setupUninstall(
         };
     };
     Log.output =
-        Log.notice =
+        Log.debug =
         Log.error =
             (...values): void => {
                 messages.push(values);
@@ -186,7 +186,7 @@ async function setupUninstall(
         async [Symbol.asyncDispose](): Promise<void> {
             Harness.get = original.get;
             Log.output = original.output;
-            Log.notice = original.notice;
+            Log.debug = original.debug;
             Log.error = original.error;
             Deno.remove = original.remove;
             InstallManifest.save = original.save;

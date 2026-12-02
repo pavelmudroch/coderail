@@ -25,7 +25,7 @@ async function removeResource(resourcePath: string): Promise<void> {
             return;
         }
 
-        Log.notice(`Failed to remove resource at ${resourcePath}`, error);
+        Log.debug(`Failed to remove resource at ${resourcePath}`, error);
         throw error;
     }
 }

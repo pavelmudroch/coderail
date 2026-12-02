@@ -99,7 +99,7 @@ async function checkFile(
     const report = createDoctorReport();
     signal.throwIfAborted();
     const repairKey = `instruction:${resolve(path)}`;
-    Log.notice(`Checking instruction frontmatter "${path}".`);
+    Log.debug(`Checking instruction frontmatter "${path}".`);
     try {
         const original = await readInstruction(path, signal);
         const edited = diagnose(original, expectedName);
@@ -155,7 +155,7 @@ async function checkAssets(resourceRoot: string, signal: AbortSignal): Promise<D
     for (const kind of ['skills', 'agents']) {
         const directory = join(resourceRoot, 'instructions', kind);
         signal.throwIfAborted();
-        Log.notice(`Discovering instruction assets "${directory}".`);
+        Log.debug(`Discovering instruction assets "${directory}".`);
         try {
             for await (const entry of Deno.readDir(directory)) {
                 signal.throwIfAborted();
