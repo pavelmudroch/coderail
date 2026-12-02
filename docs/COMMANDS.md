@@ -42,6 +42,7 @@ the rule, then commit `.gitattributes`. GitHub collapses matching diffs by
 default and excludes the files from the repository's language statistics.
 Reviewers can expand the diffs in **Files changed**. To keep configuration
 diffs visible, put `/.coderail/config -linguist-generated` below the default rule.
+Run `cr init --dry` to preview a pending `.gitattributes` update.
 
 Tickets and ideas are Markdown files under `.coderail`, so you can edit their
 contents and keep them in version control alongside your code.

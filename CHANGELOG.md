@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cleans up work branches. Run it from local `main` to finish a linked
   worktree, or from the work branch for in-place work. If linked cleanup is
   interrupted after publication, follow the printed `--cleanup` command.
+- `cr init` adds a Git attribute at the worktree root so GitHub collapses
+  `.coderail/` diffs by default.
 
 ### Changed
 
