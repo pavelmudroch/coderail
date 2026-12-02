@@ -84,4 +84,4 @@ Update the command guide, automation guide, and Coderail workflow instructions t
 - [Automation guide](../../../docs/AUTOMATION.md)
 - [Compass workflow](../../../assets/instructions/skills/compass/SKILL.md)
 - [Ticket workflow](../../../assets/instructions/skills/ticket/SKILL.md)
-- [Follow-up merge ticket](../open/0006-merge-and-clean-up-linked-coderail-worktrees-from-main.md)
+- [Follow-up merge ticket](0006-merge-and-clean-up-linked-coderail-worktrees-from-main.md)

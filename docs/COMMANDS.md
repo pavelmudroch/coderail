@@ -221,20 +221,35 @@ staging files leaves the committed range unchanged.
 Substitute the two reported commit IDs into `git diff <base> <head>` to see
 the aggregate patch.
 
-For in-place work, run `cr work merge` from the clean work branch to publish
-its original commits to `origin/main` and finish the work. The command uses
-Git authentication and works with or without a pull request. The work tip
-must match the published work branch if one exists. The work tip must already
-be in the remote `main` history or be able to fast-forward it. Local `main`
-must exist, be able to fast-forward to the result, and be free of other
-worktree checkouts and in-progress Git operations that reserve it.
-Origin must have one push destination.
+For linked work, run `cr work merge` from the checkout holding local `main`.
+It selects the only managed worktree automatically and asks for a slug when
+there are several. In scripts, specify the slug with `cr work merge some-work-title`.
+Both checkouts must be clean. If Git index flags hide files from status,
+inspect and save any edits, then clear the reported flags before retrying.
 
-The command leaves local `main` checked out at the published commit and removes
-the local work branch, its repository-local Git configuration, and any published
-work branch it observed. If the work has already landed, the command
-synchronizes local `main` and completes
-cleanup. A changed published work tip is preserved. If the command reports
+The command publishes the original commits to `origin/main`, synchronizes
+local `main`, and removes the selected worktree and its work branches. It
+retains a worktree with pending or ignored files, an active Git operation,
+a lock, or a changed branch. If the command confirms publication but reports
+remaining steps, resolve the reported blocker and run the printed
+`cr work merge --cleanup=<expected-work-tip> <slug>` command from local
+`main`. That command verifies that the original work commit is on
+`origin/main` and guards branch deletion with that commit. It also works
+after the linked checkout has already been removed.
+
+For in-place work, run `cr work merge` from the clean work branch. Both
+workflows use Git authentication and work with or without a pull request.
+The work tip must match the published work branch if one exists. It must
+already be in the remote `main` history or be able to fast-forward it. Local
+`main` must exist and be able to fast-forward to the result. For in-place
+work, other checkouts and in-progress Git operations must release local
+`main`. Origin must have one push destination.
+
+An in-place merge leaves local `main` checked out at the published commit
+and removes the local work branch, its repository-local Git configuration,
+and any published work branch it observed. If the work has already landed,
+the command synchronizes local `main` and completes cleanup. A changed
+published work tip is preserved. If the command reports
 that the work was integrated with steps remaining, resolve the reported
 blocker, switch back to the retained work branch if needed, and run
 `cr work merge` again. If only configuration cleanup remains, resolve the blocker

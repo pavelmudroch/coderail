@@ -133,7 +133,8 @@ Use `code` for implementation and code-review conventions, `question` for focuse
 - Implement agreed corrections through the appropriate workflow, verify modified files, and review again as needed. Reopen affected tickets or create follow-ups according to scope.
 - Use `docs` to update relevant user documentation and changelogs against verified current behavior. Supply an explicit baseline when inspecting committed changes requires a comparison range.
 - Stage final reviewed changes and use `commit` to create logically coherent Conventional Commits. Preserve the initial staged scope and all initially unstaged or untracked work; avoid amending existing commits.
-- When the user is ready to integrate, recommend `cr work merge` from the clean work branch to fast-forward `origin/main`, synchronize local `main`, and clean up work branches. If integration completes with steps remaining, resolve the reported blocker and switch back to the retained work branch before retrying.
+- When the user is ready to integrate linked work, recommend `cr work merge <slug>` from the checkout holding local `main`. The command fast-forwards `origin/main`, synchronizes local `main`, and cleans up the linked worktree and branches. If integration completes with steps remaining, resolve the reported blocker and use the printed cleanup command from local `main`.
+- For in-place work, recommend `cr work merge` from the clean work branch. If integration completes with cleanup pending, follow the reported recovery steps.
 - Distinguish ticket closure, verification, staging, review, documentation, commit, and push as separate milestones. Leave pushing under user control.
 
 ## Troubleshoot unsupported or unclear behavior
