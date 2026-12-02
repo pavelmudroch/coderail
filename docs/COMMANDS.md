@@ -382,7 +382,8 @@ Use `cr --help`, `cr <command> --help`, or a subcommand's help, such as
 For example, `cr --cwd /path/to/project ticket next` selects another project.
 
 Commands that support `--json` write JSON to stdout with four-space indentation.
-Live terminal display updates go to stderr.
+Live terminal display updates go to stderr. Verbose diagnostics also go to stderr
+and start with `debug:`.
 
 Templates are stored at `<installRoot>/templates/<name>`, including during source
 development. Use `cr template` to list them alphabetically or `cr template <name>`
