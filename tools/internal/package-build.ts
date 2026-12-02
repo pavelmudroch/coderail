@@ -58,11 +58,12 @@ const compile: Compile = async (root, options, executable) => {
             `Packaging requires pinned Deno ${compilerVersion}; found ${Deno.version.deno}`,
         );
     }
-    // Permissions belong to the compiled CLI. Deno resolves target-specific npm
-    // optional dependencies in the actual src/main.ts graph, not all config imports.
+    // Managed npm resolution preserves target-specific dependencies in the application graph.
     await command(root, Deno.execPath(), [
         'compile',
         '-A',
+        '--node-modules-dir=none',
+        '--exclude-unused-npm',
         '--target',
         options.target,
         '--output',

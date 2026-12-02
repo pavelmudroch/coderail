@@ -65,6 +65,8 @@ if (Deno.args[0]) {
         await run(Deno.cwd(), Deno.execPath(), [
             'compile',
             '-A',
+            '--node-modules-dir=none',
+            '--exclude-unused-npm',
             '--config',
             join(Deno.cwd(), 'deno.json'),
             '--output',

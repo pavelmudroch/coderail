@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import { expect } from '@std/expect';
 import { fromFileUrl, join } from '@std/path';
 
@@ -39,6 +41,28 @@ async function run(
     return new TextDecoder().decode(result.stdout).replaceAll('\x1b[0K', '').trim();
 }
 
+async function prepareSource(repository: string, root: string): Promise<void> {
+    await Deno.mkdir(root);
+    for (const file of ['src', 'assets', 'deno.json', 'deno.lock']) {
+        await copy(join(repository, file), join(root, file));
+    }
+    const path = join(root, 'deno.json');
+    const config = JSON.parse(await Deno.readTextFile(path));
+    config.nodeModulesDir = 'auto';
+    config.imports.chalk = 'npm:chalk@5.4.1';
+    await Deno.writeTextFile(path, JSON.stringify(config));
+    await run(root, Deno.execPath(), ['install', '--entrypoint', 'src/main.ts']);
+}
+
+async function expectApplicationPackages(root: string, executable: string): Promise<void> {
+    // The pinned compiler stores embedded package manifests verbatim in the executable.
+    const bytes = await readFile(executable);
+    const used = await readFile(join(root, 'node_modules/micromark/package.json'));
+    const unused = await readFile(join(root, 'node_modules/chalk/package.json'));
+    expect(bytes.includes(used), 'micromark should be embedded').toBe(true);
+    expect(bytes.includes(unused), 'chalk should be excluded').toBe(false);
+}
+
 Deno.test({
     name: 'real canary: two source SHAs survive consumer staging, first install and optional-resource upgrade',
     ignore: Deno.env.get('CODERAIL_PACKAGE_ACCEPTANCE') !== '1',
@@ -49,7 +73,6 @@ Deno.test({
             const root = join(temporary, 'source');
             const installation = join(temporary, 'installation');
             const project = join(temporary, 'project');
-            await Deno.mkdir(root);
             await Deno.mkdir(installation);
             await Deno.mkdir(project);
             // Force smoke installations beneath a path whose physical spelling differs.
@@ -59,14 +82,12 @@ Deno.test({
             await Deno.symlink(smokeTemporary, smokeTemporaryLink, {
                 type: Deno.build.os === 'windows' ? 'junction' : 'dir',
             });
-            for (const file of ['src', 'assets', 'deno.json', 'deno.lock']) {
-                await copy(join(repository, file), join(root, file));
-            }
+            await prepareSource(repository, root);
             const git = (...args: string[]): Promise<string> => run(root, 'git', args);
             await git('init', '--quiet');
             await git('config', 'user.name', 'Canary Acceptance');
             await git('config', 'user.email', 'canary@example.com');
-            await git('add', '.');
+            await git('add', 'src', 'assets', 'deno.json', 'deno.lock');
             await git('commit', '-qm', 'First canary source');
             const version = /CODERAIL_VERSION = '([^']+)'/.exec(
                 await Deno.readTextFile(join(root, 'src/cli/version.ts')),
@@ -168,15 +189,12 @@ Deno.test({
         try {
             const repository = fromFileUrl(new URL('../../', import.meta.url));
             const root = join(temporary, 'source');
-            await Deno.mkdir(root);
-            for (const file of ['src', 'assets', 'deno.json', 'deno.lock']) {
-                await copy(join(repository, file), join(root, file));
-            }
+            await prepareSource(repository, root);
             const git = (...args: string[]): Promise<string> => run(root, 'git', args);
             await git('init', '--quiet');
             await git('config', 'user.name', 'Package Acceptance');
             await git('config', 'user.email', 'package@example.com');
-            await git('add', '.');
+            await git('add', 'src', 'assets', 'deno.json', 'deno.lock');
             await git('commit', '-qm', 'Source snapshot');
             const commit = await git('rev-parse', 'HEAD');
             const source = await Deno.readTextFile(join(root, 'src/cli/version.ts'));
@@ -187,6 +205,13 @@ Deno.test({
             const native = targetTriple(Deno.build.os, Deno.build.arch);
             const installation = join(temporary, 'installation');
             const project = join(temporary, 'project');
+            const runtimeEnv = {
+                PATH:
+                    Deno.build.os === 'windows'
+                        ? join(Deno.env.get('SystemRoot') ?? 'C:\\Windows', 'System32')
+                        : '/usr/bin:/bin',
+                DENO_DIR: join(temporary, 'runtime-cache'),
+            };
             await Deno.mkdir(installation);
             await Deno.mkdir(project);
             for (const target of targets) {
@@ -195,6 +220,7 @@ Deno.test({
                 await packageRelease(options, root);
                 await checkPackage(options, async (stage) => {
                     expect(stage.build).toEqual({ schemaVersion: 1, version, commit, target });
+                    await expectApplicationPackages(root, stage.executable);
                     expect(
                         await Deno.readTextFile(join(stage.instructions, 'skills/code/SKILL.md')),
                     ).toBe(
@@ -207,9 +233,14 @@ Deno.test({
                     }
                     const first = await activateDistribution(installation, stage);
                     expect(
-                        await run(project, first.selectedExecutable, ['--no-color', '--version']),
+                        await run(
+                            project,
+                            first.selectedExecutable,
+                            ['--no-color', '--version'],
+                            runtimeEnv,
+                        ),
                     ).toBe(`Coderail version ${version}`);
-                    await run(project, first.selectedExecutable, ['init']);
+                    await run(project, first.selectedExecutable, ['init'], runtimeEnv);
                     const probeSource = join(root, 'resource-probe.ts');
                     await Deno.writeTextFile(
                         probeSource,
@@ -235,11 +266,14 @@ try {
                     await run(root, Deno.execPath(), [
                         'compile',
                         '-A',
+                        '--node-modules-dir=none',
+                        '--exclude-unused-npm',
                         '--output',
                         probe,
                         probeSource,
                     ]);
-                    const resources = await run(project, probe, []);
+                    await expectApplicationPackages(root, probe);
+                    const resources = await run(project, probe, [], runtimeEnv);
                     expect(resources).toContain(await Deno.realPath(installation));
                     expect(resources).toContain('minimum complete working solution');
                     const again = await activateDistribution(installation, stage);
