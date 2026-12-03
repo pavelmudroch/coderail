@@ -26,7 +26,7 @@ export type ManagedWorktree = {
 
 export type WorkMergeSelection = ManagedWorktree | { slug: string; expectedTip: string };
 
-type WorkMergeRecovery = { slug: string; path: string; expectedTip: string };
+type WorkMergeRecovery = { slug: string; path?: string; expectedTip: string };
 
 export type WorkMergeResult =
     | { branch: string; mainCommit: string; complete: true }
@@ -189,6 +189,10 @@ function managedPath(primary: string, slug: string): string {
     return join(`${primary}.worktrees`, slug);
 }
 
+function managedPaths(primary: string, slug: string): string[] {
+    return [managedPath(primary, slug), join(primary, '.coderail', 'worktrees', slug)];
+}
+
 function managedWorktrees(
     primary: string,
     registrations: WorktreeRegistration[],
@@ -199,7 +203,7 @@ function managedWorktrees(
         return isWorkBranch(branch) &&
             slug !== '' &&
             Text.slugify(slug) === slug &&
-            path === managedPath(primary, slug) &&
+            managedPaths(primary, slug).includes(path) &&
             tip
             ? [{ path, slug, branch, tip }]
             : [];
@@ -819,20 +823,42 @@ async function requireStableLinkedMain(
 async function validateManagedWorktree(
     cwd: string,
     signal: AbortSignal,
-    path: string,
-    ref: string,
-    tip: string,
+    recovery: WorkMergeRecovery,
+    // Undefined discovers a checkout on retry. Null preserves a confirmed absence.
+    expectedPath: string | null | undefined,
     environment: Record<string, string>,
     allowRemoved: boolean,
 ): Promise<WorktreeRegistration | undefined> {
-    const { registrations } = await worktreeRegistrations(cwd, signal);
-    const registration = registrations.find((entry) => entry.path === path);
-    if (registration === undefined && allowRemoved && !(await pathExists(path))) {
-        return undefined;
+    const { primary, registrations } = await worktreeRegistrations(cwd, signal);
+    const paths = managedPaths(primary, recovery.slug);
+    const ref = `refs/heads/${workPrefix}${recovery.slug}`;
+    const matches = registrations.filter(
+        (entry) => entry.ref === ref && paths.includes(entry.path),
+    );
+    const [registration] = matches;
+    if (matches.length > 1) {
+        throw new Error(`Multiple managed worktrees are registered for "${recovery.slug}".`);
     }
+    if (registration === undefined) {
+        if (allowRemoved) {
+            for (const path of paths) {
+                if (
+                    registrations.some((entry) => entry.path === path) ||
+                    (await pathExists(path))
+                ) {
+                    throw changedWorktree(path);
+                }
+            }
+            return undefined;
+        }
+        throw new Error(
+            `The selected worktree for "${recovery.slug}" changed. Check its registered path and branch.`,
+        );
+    }
+    const { path } = registration;
     if (
-        registration?.ref !== ref ||
-        registration.tip !== tip ||
+        (expectedPath !== undefined && expectedPath !== path) ||
+        registration.tip !== recovery.expectedTip ||
         (await checkoutRoot(path, signal, environment)) !== path ||
         (await git(
             path,
@@ -854,13 +880,38 @@ async function validateManagedWorktree(
             ['symbolic-ref', '--quiet', 'HEAD'],
             'allow-missing',
             environment,
-        )) !== ref
+        )) !== ref ||
+        (await git(path, signal, ['rev-parse', '--verify', 'HEAD'], undefined, environment)) !==
+            recovery.expectedTip
     ) {
-        throw new Error(
-            `The selected worktree at "${path}" changed. Inspect its path, branch and tip.`,
-        );
+        throw changedWorktree(path);
     }
     return registration;
+}
+
+function changedWorktree(path: string): Error {
+    return new Error(
+        `The selected worktree at "${path}" changed. Inspect its path, branch and tip.`,
+    );
+}
+
+async function currentWorkRecovery(
+    cwd: string,
+    signal: AbortSignal,
+    recovery: WorkMergeRecovery,
+): Promise<WorkMergeRecovery> {
+    try {
+        const { primary, registrations } = await worktreeRegistrations(cwd, signal);
+        const [candidate, duplicate] = managedWorktrees(primary, registrations).filter(
+            ({ slug }) => slug === recovery.slug,
+        );
+        if (candidate !== undefined && duplicate === undefined) {
+            return { ...recovery, path: candidate.path };
+        }
+    } catch {
+        // A failed lookup must not mask the error that interrupted finalization.
+    }
+    return recovery;
 }
 
 async function removeManagedWorktree(
@@ -938,6 +989,7 @@ export async function mergeWork(
         | {
               recovery: WorkMergeRecovery;
               environment: Record<string, string>;
+              expectedPath?: string | null;
           }
         | undefined;
     if (selection !== undefined) {
@@ -951,17 +1003,21 @@ export async function mergeWork(
         if (selection.slug === '' || Text.slugify(selection.slug) !== selection.slug) {
             throw new Error('Specify a valid Coderail work slug.');
         }
-        const path = managedPath(primary, selection.slug);
         if (
             cleanup
                 ? localWorkTip !== null && localWorkTip !== workTip
-                : selection.path !== path || selection.tip !== workTip
+                : !managedPaths(primary, selection.slug).includes(selection.path) ||
+                  selection.tip !== workTip
         ) {
             throw new Error(
                 `The selected work branch "${branch}" changed. Inspect its path, branch and tip.`,
             );
         }
-        linked = { recovery: { slug: selection.slug, path, expectedTip: workTip }, environment };
+        linked = {
+            recovery: { slug: selection.slug, expectedTip: workTip },
+            environment,
+            expectedPath: cleanup ? undefined : selection.path,
+        };
     } else {
         const { current, mainPath } = await getWorkMergeContext(cwd, signal);
         if (current !== undefined) {
@@ -1022,12 +1078,12 @@ export async function mergeWork(
         const selected = await validateManagedWorktree(
             cwd,
             signal,
-            linked.recovery.path,
-            workRef,
-            workTip,
+            linked.recovery,
+            linked.expectedPath,
             linked.environment,
             cleanup,
         );
+        linked.expectedPath = selected?.path ?? null;
         if (selected !== undefined && !cleanup) {
             await requireVisibleWorktreeChanges(selected.path, signal, linked.environment);
             await requireCleanWorkingTree(
@@ -1060,6 +1116,7 @@ export async function mergeWork(
     }
 
     let remaining = 'synchronize local main and clean up the work branches';
+    let worktreeCleanupFinished = false;
     try {
         const currentMain = await branchTip(cwd, signal, mainBranchRef);
         if (currentMain === null || !(await isAncestor(cwd, signal, currentMain, mainCommit))) {
@@ -1121,15 +1178,15 @@ export async function mergeWork(
             const selected = await validateManagedWorktree(
                 cwd,
                 signal,
-                linked.recovery.path,
-                workRef,
-                workTip,
+                linked.recovery,
+                linked.expectedPath,
                 linked.environment,
                 cleanup,
             );
             if (selected !== undefined) {
                 await removeManagedWorktree(cwd, signal, selected, linked.environment);
             }
+            worktreeCleanupFinished = true;
         }
         remaining = 'remove the local work branch';
         if (await branchInUse(cwd, signal, workRef)) {
@@ -1147,7 +1204,11 @@ export async function mergeWork(
             complete: false,
             remaining,
             error,
-            ...(linked && { recovery: linked.recovery }),
+            ...(linked && {
+                recovery: worktreeCleanupFinished
+                    ? linked.recovery
+                    : await currentWorkRecovery(cwd, signal, linked.recovery),
+            }),
         };
     }
 

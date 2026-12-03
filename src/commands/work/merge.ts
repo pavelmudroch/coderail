@@ -131,9 +131,13 @@ export class Merge implements Command<MergeArguments> {
                 result.mainCommit === null
                     ? `Could not confirm integration of "${result.branch}" into origin/main. Check the remote main tip before retrying.`
                     : `Work "${result.branch}" was integrated into origin/main at ${result.mainCommit}. Still to do: ${result.remaining}.`;
+            const linkedCheckout =
+                result.mainCommit !== null && result.recovery?.path !== undefined
+                    ? `Linked checkout: "${result.recovery.path}". `
+                    : '';
             const recovery =
                 result.mainCommit !== null && result.recovery !== undefined
-                    ? `Linked checkout: "${result.recovery.path}". Local ref: "refs/heads/${result.branch}". Local configuration: "branch.${result.branch}".\nResolve the blocker, then run "cr work merge --cleanup=${result.recovery.expectedTip} ${workMergeSlugArgument(result.recovery.slug)}" from local main.`
+                    ? `${linkedCheckout}Local ref: "refs/heads/${result.branch}". Local configuration: "branch.${result.branch}".\nResolve the blocker, then run "cr work merge --cleanup=${result.recovery.expectedTip} ${workMergeSlugArgument(result.recovery.slug)}" from local main.`
                     : result.mainCommit !== null && result.localBranchDeleted
                       ? `Resolve the blocker and remove the local Git configuration section "branch.${result.branch}" once the branch is absent.`
                       : selection === undefined

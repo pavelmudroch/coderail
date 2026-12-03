@@ -106,71 +106,68 @@ Deno.test('getWorkStatus keeps the tracking comparison for ordinary branches', a
     }
 });
 
-Deno.test(
-    'getWorkStatus compares work with cached origin/main or local main independently of tracking',
-    async () => {
-        const root = await Deno.makeTempDir();
-        try {
-            const origin = join(root, 'origin');
-            const checkout = join(root, 'checkout');
-            await git(root, 'init', '--bare', '--initial-branch=main', origin);
-            await git(root, 'clone', origin, checkout);
-            const remoteMain = await commit(checkout, 'initial');
-            await git(checkout, 'push', 'origin', 'main');
-            const localMain = await commit(checkout, 'local main advance');
-            const branch = (await startWork(checkout, 'topic', inPlace, signal)).branch;
-            const head = await commit(checkout, 'topic change');
-            const expected = {
-                ...missing,
-                work: 'topic',
-                branch,
-                upstream: 'main',
-                baseRef: 'origin/main',
-                baseCommit: remoteMain,
-                headCommit: head,
-                reviewRange: `${remoteMain}..${head}`,
-            };
-            expect(await getWorkStatus(checkout, signal)).toEqual(expected);
+Deno.test('getWorkStatus compares work with cached origin/main or local main independently of tracking', async () => {
+    const root = await Deno.makeTempDir();
+    try {
+        const origin = join(root, 'origin');
+        const checkout = join(root, 'checkout');
+        await git(root, 'init', '--bare', '--initial-branch=main', origin);
+        await git(root, 'clone', origin, checkout);
+        const remoteMain = await commit(checkout, 'initial');
+        await git(checkout, 'push', 'origin', 'main');
+        const localMain = await commit(checkout, 'local main advance');
+        const branch = (await startWork(checkout, 'topic', inPlace, signal)).branch;
+        const head = await commit(checkout, 'topic change');
+        const expected = {
+            ...missing,
+            work: 'topic',
+            branch,
+            upstream: 'main',
+            baseRef: 'origin/main',
+            baseCommit: remoteMain,
+            headCommit: head,
+            reviewRange: `${remoteMain}..${head}`,
+        };
+        expect(await getWorkStatus(checkout, signal)).toEqual(expected);
 
-            await git(checkout, 'push', 'origin', 'HEAD');
-            expect(await getWorkStatus(checkout, signal)).toEqual(expected);
-            await git(checkout, 'push', '-u', 'origin', 'HEAD');
-            const upstream = `origin/${branch}`;
-            expect(await getWorkStatus(checkout, signal)).toEqual({ ...expected, upstream });
+        await git(checkout, 'push', 'origin', 'HEAD');
+        expect(await getWorkStatus(checkout, signal)).toEqual(expected);
+        await git(checkout, 'push', '-u', 'origin', 'HEAD');
+        const upstream = `origin/${branch}`;
+        expect(await getWorkStatus(checkout, signal)).toEqual({ ...expected, upstream });
 
-            await git(checkout, 'tag', '--no-sign', 'refs/remotes/origin/main', remoteMain);
-            await git(checkout, 'update-ref', '-d', 'refs/remotes/origin/main');
-            expect(await getWorkStatus(checkout, signal)).toEqual({
-                ...expected,
-                upstream,
-                baseRef: 'main',
-                baseCommit: localMain,
-                reviewRange: `${localMain}..${head}`,
-            });
+        await git(checkout, 'tag', '--no-sign', 'refs/remotes/origin/main', remoteMain);
+        await git(checkout, 'update-ref', '-d', 'refs/remotes/origin/main');
+        expect(await getWorkStatus(checkout, signal)).toEqual({
+            ...expected,
+            upstream,
+            baseRef: 'main',
+            baseCommit: localMain,
+            reviewRange: `${localMain}..${head}`,
+        });
 
-            await git(checkout, 'tag', '--no-sign', 'refs/heads/main', localMain);
-            await git(checkout, 'update-ref', '-d', 'refs/heads/main');
-            expect(await getWorkStatus(checkout, signal)).toEqual({
-                ...missing,
-                work: 'topic',
-                branch,
-                upstream,
-                headCommit: head,
-            });
+        await git(checkout, 'tag', '--no-sign', 'refs/heads/main', localMain);
+        await git(checkout, 'update-ref', '-d', 'refs/heads/main');
+        expect(await getWorkStatus(checkout, signal)).toEqual({
+            ...missing,
+            work: 'topic',
+            branch,
+            upstream,
+            headCommit: head,
+        });
 
-            await git(checkout, 'switch', '--orphan', 'coderail/work/unborn');
-            await git(checkout, 'update-ref', 'refs/remotes/origin/main', remoteMain);
-            expect(await getWorkStatus(checkout, signal)).toEqual({
-                ...missing,
-                work: 'unborn',
-                branch: 'coderail/work/unborn',
-                baseRef: 'origin/main',
-            });
-        } finally {
-            await Deno.remove(root, { recursive: true });
-        }
-    },
-);
+        await git(checkout, 'switch', '--orphan', 'coderail/work/unborn');
+        await git(checkout, 'update-ref', 'refs/remotes/origin/main', remoteMain);
+        expect(await getWorkStatus(checkout, signal)).toEqual({
+            ...missing,
+            work: 'unborn',
+            branch: 'coderail/work/unborn',
+            baseRef: 'origin/main',
+        });
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
 
 Deno.test('getWorkStatus honors an already aborted signal', async () => {
     const reason = new Error('cancel status');
@@ -1248,6 +1245,7 @@ Deno.test({
             'locked',
             'operation',
             'switched',
+            'duplicated',
         ]) {
             await withLinkedMergeFixture(async ({ checkout, origin, base, work, path }) => {
                 const gitDir = await git(path, 'rev-parse', '--absolute-git-dir');
@@ -1255,6 +1253,12 @@ Deno.test({
                 const pending = join(path, 'keep');
                 const hooks = join(checkout, '.git', 'hooks');
                 const postMerge = join(hooks, 'post-merge');
+                const alternate = join(
+                    await Deno.realPath(checkout),
+                    '.coderail',
+                    'worktrees',
+                    'topic',
+                );
                 const command: Record<string, string> = {
                     ignored: ':',
                     staged: 'printf keep > keep && git add keep',
@@ -1263,6 +1267,7 @@ Deno.test({
                     locked: ':',
                     operation: `printf '%s' "${base}" > "${join(gitDir, 'MERGE_HEAD')}"`,
                     switched: 'git switch --detach',
+                    duplicated: `git worktree add --force "${alternate}" "${workBranch}"`,
                 };
                 await git(checkout, 'config', 'core.hooksPath', hooks);
                 if (blocker === 'ignored') {
@@ -1270,6 +1275,12 @@ Deno.test({
                     await Deno.writeTextFile(pending, 'keep');
                 } else if (blocker === 'locked') {
                     await git(checkout, 'worktree', 'lock', '--reason', 'preserve checkout', path);
+                } else if (blocker === 'duplicated') {
+                    await Deno.writeTextFile(
+                        join(checkout, '.git', 'info', 'exclude'),
+                        '/.coderail/worktrees/\n',
+                        { append: true },
+                    );
                 }
                 await Deno.writeTextFile(
                     postMerge,
@@ -1282,10 +1293,13 @@ Deno.test({
                     mainCommit: work,
                     complete: false,
                     remaining: 'remove the linked worktree and local work branch',
-                    recovery: { slug: 'topic', path, expectedTip: work },
+                    recovery: { slug: 'topic', expectedTip: work },
                 });
                 if (!partial.complete && partial.mainCommit !== null) {
                     const error = String(partial.error);
+                    expect(partial.recovery?.path).toBe(
+                        blocker === 'switched' || blocker === 'duplicated' ? undefined : path,
+                    );
                     expect(error).toContain(
                         blocker === 'locked'
                             ? 'is locked'
@@ -1293,7 +1307,9 @@ Deno.test({
                               ? 'active Git operation'
                               : blocker === 'switched'
                                 ? 'changed'
-                                : 'has changes or ignored files',
+                                : blocker === 'duplicated'
+                                  ? 'Multiple managed worktrees'
+                                  : 'has changes or ignored files',
                     );
                 }
                 expect(await tip(origin, mainRef)).toBe(work);
@@ -1326,13 +1342,14 @@ Deno.test('linked cleanup retries after worktree removal and guards the retained
         const refLock = join(gitDir, `${workRef}.lock`);
         await Deno.writeTextFile(refLock, '');
         const recovery = { slug: 'topic', expectedTip: work };
-        expect(await mergeWork(checkout, signal, selected)).toMatchObject({
+        const partial = await mergeWork(checkout, signal, selected);
+        expect(partial).toMatchObject({
             branch: workBranch,
             mainCommit: work,
             complete: false,
             remaining: 'remove the local work branch',
-            recovery: { ...recovery, path },
         });
+        expect(partial).toHaveProperty('recovery', recovery);
         await expect(Deno.lstat(path)).rejects.toBeInstanceOf(Deno.errors.NotFound);
         expect(await tip(origin, mainRef)).toBe(work);
         expect(await tip(checkout, workRef)).toBe(work);
@@ -1366,7 +1383,7 @@ Deno.test('linked cleanup retries after worktree removal and guards the retained
             complete: false,
             localBranchDeleted: true,
             remaining: 'remove the local work branch configuration',
-            recovery: { ...recovery, path },
+            recovery,
         });
         expect(await tip(checkout, workRef)).toBe('');
         expect(await git(checkout, 'config', `branch.${workBranch}.merge`)).toBe(mainRef);
@@ -1380,6 +1397,136 @@ Deno.test('linked cleanup retries after worktree removal and guards the retained
             workBranch,
         );
     });
+});
+
+Deno.test('project-local cleanup rejects ambiguous registrations and protects reused paths', async () => {
+    await withLinkedMergeFixture(async ({ checkout, origin, base, work, path: sibling }) => {
+        await Deno.writeTextFile(
+            join(checkout, '.git', 'info', 'exclude'),
+            '/.coderail/worktrees/\n',
+            { append: true },
+        );
+        const path = join(await Deno.realPath(checkout), '.coderail', 'worktrees', 'topic');
+        await git(checkout, 'worktree', 'add', '--force', path, workBranch);
+        const recovery = { slug: 'topic', expectedTip: work };
+        const candidate = { slug: 'topic', branch: workBranch, path, tip: work };
+        await expect(mergeWork(checkout, signal, candidate)).rejects.toThrow('Multiple');
+        expect(await tip(origin, mainRef)).toBe(base);
+        expect(await git(sibling, 'rev-parse', 'HEAD')).toBe(work);
+        expect(await git(path, 'rev-parse', 'HEAD')).toBe(work);
+        await git(checkout, 'worktree', 'remove', sibling);
+        await git(path, 'sparse-checkout', 'set', '--no-cone', '/*', '!/.coderail/');
+
+        await Deno.rename(path, `${path}.original`);
+        await git(checkout, 'init', '--initial-branch=main', path);
+        const keep = join(path, 'keep');
+        await Deno.writeTextFile(keep, 'unrelated checkout');
+        await expect(mergeWork(checkout, signal, candidate)).rejects.toThrow('selected worktree');
+        expect(await Deno.readTextFile(keep)).toBe('unrelated checkout');
+        await Deno.remove(path, { recursive: true });
+        await Deno.rename(`${path}.original`, path);
+
+        const lock = join(checkout, '.git', `${workRef}.lock`);
+        await Deno.writeTextFile(lock, '');
+        const partial = await mergeWork(checkout, signal, candidate);
+        expect(partial).toMatchObject({
+            complete: false,
+            mainCommit: work,
+        });
+        expect(partial).toHaveProperty('recovery', recovery);
+        await Deno.remove(lock);
+        await expect(Deno.lstat(path)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+        await git(checkout, 'init', '--initial-branch=main', path);
+        await Deno.writeTextFile(keep, 'reused checkout');
+        await expect(mergeWork(checkout, signal, recovery)).rejects.toThrow('selected worktree');
+        expect(await Deno.readTextFile(keep)).toBe('reused checkout');
+        await Deno.remove(path, { recursive: true });
+        await git(checkout, 'update-ref', workRef, base, work);
+        await expect(mergeWork(checkout, signal, recovery)).rejects.toThrow('work branch');
+        expect(await tip(checkout, workRef)).toBe(base);
+        await git(checkout, 'update-ref', workRef, work, base);
+        expect(await mergeWork(checkout, signal, recovery)).toEqual({
+            branch: workBranch,
+            mainCommit: work,
+            complete: true,
+        });
+    });
+});
+
+Deno.test({
+    name: 'linked merge retains a worktree moved between managed paths during publication',
+    ignore: Deno.build.os === 'windows',
+    fn: async () => {
+        await withLinkedMergeFixture(async ({ checkout, origin, work, path }) => {
+            const newPath = join(await Deno.realPath(checkout), '.coderail', 'worktrees', 'topic');
+            await Deno.mkdir(dirname(newPath), { recursive: true });
+            await Deno.writeTextFile(
+                join(checkout, '.git', 'info', 'exclude'),
+                '/.coderail/worktrees/\n',
+                { append: true },
+            );
+            const hooks = join(checkout, '.git', 'hooks');
+            const hook = join(hooks, 'post-merge');
+            await git(checkout, 'config', 'core.hooksPath', hooks);
+            await Deno.writeTextFile(
+                hook,
+                `#!/bin/sh\ngit worktree move "${path}" "${newPath}"\n`,
+                { mode: 0o755 },
+            );
+            const selected = await selectLinked(checkout);
+            const partial = await mergeWork(checkout, signal, selected);
+            expect(partial).toMatchObject({
+                complete: false,
+                mainCommit: work,
+                remaining: 'remove the linked worktree and local work branch',
+                recovery: { slug: 'topic', path: newPath, expectedTip: work },
+            });
+            expect(await tip(origin, mainRef)).toBe(work);
+            expect(await tip(checkout, workRef)).toBe(work);
+            expect(await git(newPath, 'rev-parse', 'HEAD')).toBe(work);
+            await Deno.remove(hook);
+
+            const recovery = { slug: 'topic', expectedTip: work };
+            const pending = join(newPath, 'keep');
+            await Deno.writeTextFile(pending, 'keep');
+            const Command = Deno.Command;
+            let listCalls = 0;
+            try {
+                Deno.Command = class extends Command {
+                    readonly listWorktrees: boolean;
+
+                    constructor(...args: ConstructorParameters<typeof Command>) {
+                        super(...args);
+                        this.listWorktrees =
+                            args[1]?.args?.join(' ') === 'worktree list --porcelain -z';
+                    }
+
+                    override output(): Promise<Deno.CommandOutput> {
+                        if (this.listWorktrees && ++listCalls === 4) {
+                            return Promise.reject(new Error('Cannot list worktrees'));
+                        }
+                        return super.output();
+                    }
+                };
+                const unavailable = await mergeWork(checkout, signal, recovery);
+                expect(unavailable).toMatchObject({ complete: false, mainCommit: work });
+                expect(unavailable).toHaveProperty('recovery', recovery);
+                expect(unavailable).toHaveProperty(
+                    'error.message',
+                    `Worktree "${newPath}" has changes or ignored files:\n?? keep`,
+                );
+            } finally {
+                Deno.Command = Command;
+            }
+            await Deno.remove(pending);
+            expect(await mergeWork(checkout, signal, recovery)).toEqual({
+                branch: workBranch,
+                mainCommit: work,
+                complete: true,
+            });
+            await expect(Deno.lstat(newPath)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+        });
+    },
 });
 
 Deno.test('a linked start reuses the primary checkout directory and asks about pending work', async () => {
