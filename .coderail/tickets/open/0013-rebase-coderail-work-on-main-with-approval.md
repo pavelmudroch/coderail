@@ -1,4 +1,13 @@
 ---
+id: "0013"
+slug: "rebase-coderail-work-on-main-with-approval"
+title: "Rebase Coderail work on main with approval"
+status: "open"
+created_at: "2026-12-03T20:36:13.977Z"
+updated_at: "2026-12-03T20:36:13.977Z"
+dependencies:
+  - "0012"
+---
 
 # Rebase Coderail work on main with approval
 
@@ -37,12 +46,3 @@ Validate that a published rewrite leaves main and the checkout in place until th
 - [Merge command tests](../../../tests/commands/work/merge.test.ts)
 - [Command guide](../../../docs/COMMANDS.md)
 - [Workflow instructions](../../../assets/instructions/skills/compass/SKILL.md)
-id: "0013"
-slug: "rebase-coderail-work-on-main-with-approval"
-title: "Rebase Coderail work on main with approval"
-status: "open"
-created_at: "2026-12-03T20:36:13.977Z"
-updated_at: "2026-12-03T20:36:13.977Z"
-dependencies:
-  - "0012"
----

@@ -1,4 +1,13 @@
 ---
+id: "0011"
+slug: "preserve-pending-main-changes-during-linked-worktree-merges"
+title: "Preserve pending main changes during linked worktree merges"
+status: "open"
+created_at: "2026-12-03T20:36:13.720Z"
+updated_at: "2026-12-03T20:36:13.720Z"
+dependencies:
+  - "0007"
+---
 
 # Preserve pending main changes during linked worktree merges
 
@@ -27,12 +36,3 @@ Validate that compatible metadata edits survive in their original Git state, kno
 - [Fast-forward and cleanup workflow](../../../src/work.ts)
 - [Git workflow tests](../../../tests/work.test.ts)
 - [Merge command tests](../../../tests/commands/work/merge.test.ts)
-id: "0011"
-slug: "preserve-pending-main-changes-during-linked-worktree-merges"
-title: "Preserve pending main changes during linked worktree merges"
-status: "open"
-created_at: "2026-12-03T20:36:13.720Z"
-updated_at: "2026-12-03T20:36:13.720Z"
-dependencies:
-  - "0007"
----

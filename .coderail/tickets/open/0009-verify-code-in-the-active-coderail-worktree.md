@@ -1,4 +1,13 @@
 ---
+id: "0009"
+slug: "verify-code-in-the-active-coderail-worktree"
+title: "Verify code in the active Coderail worktree"
+status: "open"
+created_at: "2026-12-03T20:36:13.503Z"
+updated_at: "2026-12-03T20:36:13.503Z"
+dependencies:
+  - "0008"
+---
 
 # Verify code in the active Coderail worktree
 
@@ -28,12 +37,3 @@ Validate that checks see the sparse checkout's code changes and receive checkout
 - [File selection](../../../src/commands/verify/select-files.ts)
 - [Verification command tests](../../../tests/commands/verify.test.ts)
 - [File selection tests](../../../tests/commands/verify/select-files.test.ts)
-id: "0009"
-slug: "verify-code-in-the-active-coderail-worktree"
-title: "Verify code in the active Coderail worktree"
-status: "open"
-created_at: "2026-12-03T20:36:13.503Z"
-updated_at: "2026-12-03T20:36:13.503Z"
-dependencies:
-  - "0008"
----

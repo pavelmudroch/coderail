@@ -1,4 +1,12 @@
 ---
+id: "0007"
+slug: "support-both-coderail-worktree-layouts-during-merge-and-cleanup"
+title: "Support both Coderail worktree layouts during merge and cleanup"
+status: "open"
+created_at: "2026-12-03T20:36:08.401Z"
+updated_at: "2026-12-03T20:36:08.401Z"
+dependencies: []
+---
 
 # Support both Coderail worktree layouts during merge and cleanup
 
@@ -29,11 +37,3 @@ Validate by merging and removing a worktree in each layout and by retrying clean
 - [Git workflow tests](../../../tests/work.test.ts)
 - [Merge command tests](../../../tests/commands/work/merge.test.ts)
 - [Existing linked merge ticket](../closed/0006-merge-and-clean-up-linked-coderail-worktrees-from-main.md)
-id: "0007"
-slug: "support-both-coderail-worktree-layouts-during-merge-and-cleanup"
-title: "Support both Coderail worktree layouts during merge and cleanup"
-status: "open"
-created_at: "2026-12-03T20:36:08.401Z"
-updated_at: "2026-12-03T20:36:08.401Z"
-dependencies: []
----

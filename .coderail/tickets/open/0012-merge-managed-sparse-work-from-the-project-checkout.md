@@ -1,4 +1,14 @@
 ---
+id: "0012"
+slug: "merge-managed-sparse-work-from-the-project-checkout"
+title: "Merge managed sparse work from the project checkout"
+status: "open"
+created_at: "2026-12-03T20:36:13.829Z"
+updated_at: "2026-12-03T20:36:13.829Z"
+dependencies:
+  - "0008"
+  - "0011"
+---
 
 # Merge managed sparse work from the project checkout
 
@@ -34,13 +44,3 @@ Document the project root as the usual place to run merge and explain that clean
 - [Merge command tests](../../../tests/commands/work/merge.test.ts)
 - [Command guide](../../../docs/COMMANDS.md)
 - [Workflow instructions](../../../assets/instructions/skills/compass/SKILL.md)
-id: "0012"
-slug: "merge-managed-sparse-work-from-the-project-checkout"
-title: "Merge managed sparse work from the project checkout"
-status: "open"
-created_at: "2026-12-03T20:36:13.829Z"
-updated_at: "2026-12-03T20:36:13.829Z"
-dependencies:
-  - "0008"
-  - "0011"
----

@@ -1,4 +1,13 @@
 ---
+id: "0010"
+slug: "archive-shared-coderail-records-from-a-managed-worktree"
+title: "Archive shared Coderail records from a managed worktree"
+status: "open"
+created_at: "2026-12-03T20:36:13.612Z"
+updated_at: "2026-12-03T20:36:13.612Z"
+dependencies:
+  - "0008"
+---
 
 # Archive shared Coderail records from a managed worktree
 
@@ -29,12 +38,3 @@ Validate that preview and apply agree on the target, staged or modified primary 
 - [Managed worktree Git workflow](../../../src/work.ts)
 - [Archive apply command tests](../../../tests/commands/archive/apply.test.ts)
 - [Archive apply tests](../../../tests/archive/apply.test.ts)
-id: "0010"
-slug: "archive-shared-coderail-records-from-a-managed-worktree"
-title: "Archive shared Coderail records from a managed worktree"
-status: "open"
-created_at: "2026-12-03T20:36:13.612Z"
-updated_at: "2026-12-03T20:36:13.612Z"
-dependencies:
-  - "0008"
----
