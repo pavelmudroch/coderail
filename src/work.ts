@@ -957,13 +957,49 @@ async function requireVisibleWorktreeChanges(
     }
 }
 
-async function requireStableLinkedMain(
+function pathsOverlap(first: string, second: string): boolean {
+    return first === second || first.startsWith(`${second}/`) || second.startsWith(`${first}/`);
+}
+
+async function ignoredUpdateCollision(
+    cwd: string,
+    signal: AbortSignal,
+    ignored: string,
+    incoming: string[],
+    environment: Record<string, string>,
+): Promise<string | undefined> {
+    const directory = ignored.endsWith('/');
+    const path = directory ? ignored.slice(0, -1) : ignored;
+    const overlap = incoming.find((file) => pathsOverlap(file, path));
+    if (overlap === undefined || !directory) {
+        return overlap;
+    }
+    // Status collapses an ignored directory. Look at its files so an unrelated ignored sibling
+    // does not prevent an incoming update that adds a different file in the same directory.
+    const files = (
+        await git(
+            cwd,
+            signal,
+            ['--literal-pathspecs', 'ls-files', '--others', '-z', '--', path],
+            undefined,
+            environment,
+        )
+    )
+        .split('\0')
+        .slice(0, -1);
+    return incoming.find((file) =>
+        files.some((entry) => pathsOverlap(file, entry.replace(/\/$/, ''))),
+    );
+}
+
+async function requirePreservingLinkedMainUpdate(
     cwd: string,
     signal: AbortSignal,
     expectedTip: string,
+    target: string,
     environment: Record<string, string>,
-    operation: string,
 ): Promise<void> {
+    await requireNoWorktreeOperation(cwd, signal, environment);
     await requireVisibleWorktreeChanges(cwd, signal, environment);
     const status = (
         await git(
@@ -974,8 +1010,10 @@ async function requireStableLinkedMain(
                 '--porcelain=v2',
                 '--branch',
                 '--no-ahead-behind',
+                '--no-renames',
                 '-z',
                 '--untracked-files=normal',
+                '--ignored=matching',
                 '--ignore-submodules=none',
             ],
             undefined,
@@ -990,9 +1028,61 @@ async function requireStableLinkedMain(
     if (!status.includes(`# branch.oid ${expectedTip}`)) {
         throw new Error('The local main tip changed. Inspect it before retrying.');
     }
-    if (status.some((entry) => !entry.startsWith('# '))) {
-        throw new Error(`${operation} requires a clean working tree.`);
+    const incoming = (
+        await git(
+            cwd,
+            signal,
+            [
+                'diff',
+                '--name-only',
+                '--no-renames',
+                '--ignore-submodules=none',
+                '-z',
+                expectedTip,
+                target,
+                '--',
+            ],
+            undefined,
+            environment,
+        )
+    )
+        .split('\0')
+        .slice(0, -1);
+    const incomingPaths = new Set(incoming);
+    for (const entry of status) {
+        let collision: string | undefined;
+        if (entry.startsWith('1 ')) {
+            const path = entry.split(' ').slice(8).join(' ');
+            if (incomingPaths.has(path)) {
+                collision = path;
+            }
+        } else if (entry.startsWith('u ')) {
+            collision = entry.split(' ').slice(10).join(' ');
+        } else if (entry.startsWith('! ')) {
+            collision = await ignoredUpdateCollision(
+                cwd,
+                signal,
+                entry.slice(2),
+                incoming,
+                environment,
+            );
+        }
+        if (collision !== undefined) {
+            throw new Error(
+                `Pending changes in local main at ${JSON.stringify(collision)} would be affected by the fast-forward.`,
+            );
+        }
     }
+    // Git's two-tree update catches working tree and index collisions, including file/directory
+    // conflicts, without writing either. The checks above also protect ignored paths and staged
+    // changes that already match the incoming commit and would otherwise stop being staged.
+    await git(
+        cwd,
+        signal,
+        ['read-tree', '-n', '-m', '-u', expectedTip, target],
+        undefined,
+        environment,
+    );
 }
 
 async function validateManagedWorktree(
@@ -1089,16 +1179,11 @@ async function currentWorkRecovery(
     return recovery;
 }
 
-async function removeManagedWorktree(
-    cwd: string,
+async function requireNoWorktreeOperation(
+    path: string,
     signal: AbortSignal,
-    worktree: WorktreeRegistration,
     environment: Record<string, string>,
 ): Promise<void> {
-    const { path, locked } = worktree;
-    if (locked) {
-        throw new Error(`Worktree "${path}" is locked.`);
-    }
     const dir = await git(
         path,
         signal,
@@ -1120,6 +1205,19 @@ async function removeManagedWorktree(
             throw new Error(`Worktree "${path}" has an active Git operation (${operation}).`);
         }
     }
+}
+
+async function removeManagedWorktree(
+    cwd: string,
+    signal: AbortSignal,
+    worktree: WorktreeRegistration,
+    environment: Record<string, string>,
+): Promise<void> {
+    const { path, locked } = worktree;
+    if (locked) {
+        throw new Error(`Worktree "${path}" is locked.`);
+    }
+    await requireNoWorktreeOperation(path, signal, environment);
     await requireVisibleWorktreeChanges(path, signal, environment);
     const changes = await git(
         path,
@@ -1202,9 +1300,9 @@ export async function mergeWork(
                 `Run "cr work merge ${workMergeSlugArgument(current.slug)}" ${destination}.`,
             );
         }
+        await requireCleanWorkingTree(cwd, signal, 'Merging work');
     }
 
-    await requireCleanWorkingTree(cwd, signal, 'Merging work', linked?.environment);
     const localMain = await branchTip(cwd, signal, mainBranchRef);
     if (localMain === null) {
         throw new Error('Merging work requires a local main branch.');
@@ -1268,12 +1366,12 @@ export async function mergeWork(
                 linked.environment,
             );
         }
-        await requireStableLinkedMain(
+        await requirePreservingLinkedMainUpdate(
             cwd,
             signal,
             localMain,
+            intendedMain,
             linked.environment,
-            'Publishing linked work',
         );
     }
     if (!integrated) {
@@ -1305,12 +1403,12 @@ export async function mergeWork(
                 'allow-stderr',
             );
         } else {
-            await requireStableLinkedMain(
+            await requirePreservingLinkedMainUpdate(
                 cwd,
                 signal,
                 currentMain,
+                mainCommit,
                 linked.environment,
-                'Synchronizing local main',
             );
         }
         await git(

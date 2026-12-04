@@ -242,8 +242,11 @@ the aggregate patch.
 For linked work, run `cr work merge` from the checkout holding local `main`.
 It selects the only managed worktree automatically and asks for a slug when
 there are several. In scripts, specify the slug with `cr work merge some-work-title`.
-Both checkouts must be clean. If Git index flags hide files from status,
-inspect and save any edits, then clear the reported flags before retrying.
+The selected worktree must be clean. Compatible staged, unstaged, and untracked
+changes can stay in the local `main` checkout. If a pending change would be
+affected by the fast-forward, the command reports the path before publishing.
+If Git index flags hide files from status, inspect and save any edits, then
+clear the reported flags before retrying.
 
 The command publishes the original commits to `origin/main`, synchronizes
 local `main`, then removes the selected worktree and its work branches. Even

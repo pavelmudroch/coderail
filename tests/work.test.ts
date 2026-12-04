@@ -743,6 +743,8 @@ Deno.test('startWork refuses carry when the source has unresolved conflicts or u
 const workBranch = 'coderail/work/topic';
 const workRef = `refs/heads/${workBranch}`;
 const mainRef = 'refs/heads/main';
+const pendingTicketPath = '.coderail/tickets/open/0001-topic.md';
+const pendingIdeaPath = '.coderail/plans/topic/IDEA.md';
 
 async function withMergeFixture(
     run: (fixture: {
@@ -752,6 +754,7 @@ async function withMergeFixture(
         base: string;
         work: string;
     }) => Promise<void>,
+    metadata = false,
 ): Promise<void> {
     const root = await Deno.makeTempDir();
     try {
@@ -760,6 +763,14 @@ async function withMergeFixture(
         await git(root, 'init', '--bare', '--initial-branch=main', origin);
         await git(root, 'clone', origin, checkout);
         await git(origin, 'config', 'core.hooksPath', join(origin, 'hooks'));
+        if (metadata) {
+            for (const path of [pendingTicketPath, pendingIdeaPath]) {
+                const file = join(checkout, path);
+                await Deno.mkdir(dirname(file), { recursive: true });
+                await Deno.writeTextFile(file, 'original metadata\n');
+            }
+            await git(checkout, 'add', '.coderail');
+        }
         const base = await commit(checkout, 'initial');
         await git(checkout, 'push', 'origin', 'main');
         expect((await startWork(checkout, 'topic', inPlace, signal)).branch).toBe(workBranch);
@@ -1281,13 +1292,14 @@ async function withLinkedMergeFixture(
         work: string;
         path: string;
     }) => Promise<void>,
+    metadata = false,
 ): Promise<void> {
     await withMergeFixture(async ({ root, checkout, origin, base, work }) => {
         await git(checkout, 'switch', 'main');
         const path = join(await Deno.realPath(root), 'checkout.worktrees', 'topic');
         await git(checkout, 'worktree', 'add', path, workBranch);
         await run({ root, checkout, origin, base, work, path });
-    });
+    }, metadata);
 }
 
 async function selectLinked(checkout: string) {
@@ -1355,14 +1367,10 @@ Deno.test('linked merge discovers only matching attached registrations and publi
 Deno.test('linked merge rejects changed selections, dirty checkouts and unsafe tips before publication', async () => {
     await withLinkedMergeFixture(async ({ checkout, origin, base, work, path }) => {
         const selected = await selectLinked(checkout);
-        for (const dirty of [checkout, path]) {
-            const file = join(dirty, 'pending');
-            await Deno.writeTextFile(file, 'pending');
-            await expect(mergeWork(checkout, signal, selected)).rejects.toThrow(
-                'clean working tree',
-            );
-            await Deno.remove(file);
-        }
+        const file = join(path, 'pending');
+        await Deno.writeTextFile(file, 'pending');
+        await expect(mergeWork(checkout, signal, selected)).rejects.toThrow('clean working tree');
+        await Deno.remove(file);
         await expect(mergeWork(checkout, signal, { ...selected, path: checkout })).rejects.toThrow(
             'work branch',
         );
@@ -1399,6 +1407,148 @@ Deno.test('linked merge rejects changed selections, dirty checkouts and unsafe t
         expect(await tip(checkout, mainRef)).toBe(base);
         expect(await tip(checkout, workRef)).toBe(advanced);
     });
+});
+
+Deno.test('linked fast-forward preserves the primary index, worktree and untracked metadata', async () => {
+    await withLinkedMergeFixture(async ({ checkout, origin, work, path }) => {
+        const ticket = join(checkout, pendingTicketPath);
+        const idea = join(checkout, pendingIdeaPath);
+        const untracked = '.coderail/tickets/open/0002-untracked.md';
+        const newTicket = join(checkout, untracked);
+        await Deno.writeTextFile(ticket, 'staged ticket\n');
+        await git(checkout, 'add', pendingTicketPath);
+        await Deno.writeTextFile(ticket, 'unstaged ticket\n');
+        await Deno.writeTextFile(idea, 'unstaged idea\n');
+        await Deno.writeTextFile(newTicket, 'untracked ticket\n');
+        await Deno.mkdir(join(checkout, 'changes'));
+        await Deno.writeTextFile(join(checkout, 'changes', 'ignored'), 'ignored sibling');
+        await Deno.writeTextFile(join(checkout, '.git', 'info', 'exclude'), 'changes/\n', {
+            append: true,
+        });
+        const status = await git(checkout, 'status', '--porcelain', '--untracked-files=all');
+        const index = await git(checkout, 'diff', '--cached');
+        const unstaged = await git(checkout, 'diff');
+
+        expect(await mergeWork(checkout, signal, await selectLinked(checkout))).toEqual({
+            branch: workBranch,
+            mainCommit: work,
+            complete: true,
+        });
+        expect(await git(checkout, 'status', '--porcelain', '--untracked-files=all')).toBe(status);
+        expect(await git(checkout, 'diff', '--cached')).toBe(index);
+        expect(await git(checkout, 'diff')).toBe(unstaged);
+        expect(await Deno.readTextFile(ticket)).toBe('unstaged ticket\n');
+        expect(await Deno.readTextFile(idea)).toBe('unstaged idea\n');
+        expect(await Deno.readTextFile(newTicket)).toBe('untracked ticket\n');
+        expect(await Deno.readTextFile(join(checkout, 'changes', 'ignored'))).toBe(
+            'ignored sibling',
+        );
+        expect(await Deno.readTextFile(join(checkout, 'changes', 'work.txt'))).toBe(
+            'original work\n',
+        );
+        expect(await tip(checkout, mainRef)).toBe(work);
+        expect(await tip(origin, mainRef)).toBe(work);
+        await expect(Deno.lstat(path)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+    }, true);
+});
+
+Deno.test('linked merge reports colliding primary changes before publishing', async () => {
+    await withLinkedMergeFixture(async ({ checkout, origin, base, work, path }) => {
+        const incomingPath = 'changes/work.txt';
+        const incoming = join(checkout, incomingPath);
+        const exclude = join(checkout, '.git', 'info', 'exclude');
+        const selected = await selectLinked(checkout);
+        const mergeHead = join(checkout, '.git', 'MERGE_HEAD');
+        await Deno.writeTextFile(mergeHead, `${work}\n`);
+        await expect(mergeWork(checkout, signal, selected)).rejects.toThrow('active Git operation');
+        expect(await tip(origin, mainRef)).toBe(base);
+        await Deno.remove(mergeHead);
+        await Deno.mkdir(dirname(incoming));
+        await Deno.writeTextFile(incoming, 'original work\n');
+        await git(checkout, 'add', incomingPath);
+        await expect(mergeWork(checkout, signal, selected)).rejects.toThrow(incomingPath);
+        expect(await git(checkout, 'status', '--porcelain')).toBe(`A  ${incomingPath}`);
+
+        await git(checkout, 'reset', 'HEAD', '--', incomingPath);
+        await Deno.writeTextFile(incoming, 'untracked work\n');
+        await expect(mergeWork(checkout, signal, selected)).rejects.toThrow(incomingPath);
+        for (const pattern of [incomingPath, 'changes/']) {
+            await Deno.writeTextFile(exclude, `${pattern}\n`);
+            expect(await git(checkout, 'status', '--porcelain')).toBe('');
+            await expect(mergeWork(checkout, signal, selected)).rejects.toThrow(incomingPath);
+        }
+        expect(await Deno.readTextFile(incoming)).toBe('untracked work\n');
+        expect(await tip(origin, mainRef)).toBe(base);
+        expect(await tip(checkout, mainRef)).toBe(base);
+        expect(await git(path, 'rev-parse', 'HEAD')).toBe(work);
+    });
+    await withLinkedMergeFixture(async ({ checkout, origin, base, path }) => {
+        const ticket = join(checkout, pendingTicketPath);
+        await Deno.writeTextFile(join(path, pendingTicketPath), 'incoming ticket\n');
+        await git(path, 'add', pendingTicketPath);
+        const work = await commit(path, 'incoming metadata');
+        const selected = await selectLinked(checkout);
+        await Deno.writeTextFile(ticket, 'pending ticket\n');
+        await expect(mergeWork(checkout, signal, selected)).rejects.toThrow(pendingTicketPath);
+        expect(await Deno.readTextFile(ticket)).toBe('pending ticket\n');
+        await git(checkout, 'add', pendingTicketPath);
+        const main = await commit(checkout, 'main-only metadata');
+        await expect(mergeWork(checkout, signal, selected)).rejects.toThrow(
+            'Local main contains commits outside the intended result',
+        );
+        expect(await tip(origin, mainRef)).toBe(base);
+        expect(await tip(checkout, mainRef)).toBe(main);
+        expect(await git(path, 'rev-parse', 'HEAD')).toBe(work);
+        await git(checkout, 'reset', '--hard', base);
+        await git(checkout, 'read-tree', '--empty');
+        await git(checkout, 'read-tree', '-i', '-m', base, main, work);
+        await git(checkout, 'update-index', '--force-remove', '--', 'changes/work.txt');
+        expect(await git(checkout, 'status', '--porcelain')).toContain(`UU ${pendingTicketPath}`);
+        await expect(mergeWork(checkout, signal, selected)).rejects.toThrow(pendingTicketPath);
+        expect(await tip(origin, mainRef)).toBe(base);
+        expect(await tip(checkout, mainRef)).toBe(base);
+    }, true);
+});
+
+Deno.test({
+    name: 'linked merge reports and retries a primary collision introduced during publication',
+    ignore: Deno.build.os === 'windows',
+    fn: async () => {
+        await withLinkedMergeFixture(async ({ checkout, origin, base, work, path }) => {
+            const hooks = join(checkout, '.git', 'hooks');
+            const prePush = join(hooks, 'pre-push');
+            const incomingPath = 'changes/work.txt';
+            const incoming = join(checkout, incomingPath);
+            await git(checkout, 'config', 'core.hooksPath', hooks);
+            await Deno.writeTextFile(
+                prePush,
+                `#!/bin/sh\nmkdir changes && printf pending > "${incomingPath}"\n`,
+                { mode: 0o755 },
+            );
+            const recovery = { slug: 'topic', expectedTip: work };
+            expect(await mergeWork(checkout, signal, await selectLinked(checkout))).toMatchObject({
+                branch: workBranch,
+                mainCommit: work,
+                complete: false,
+                remaining: 'synchronize local main and clean up the work branches',
+                error: expect.objectContaining({ message: expect.stringContaining(incomingPath) }),
+                recovery: { ...recovery, path },
+            });
+            expect(await tip(origin, mainRef)).toBe(work);
+            expect(await tip(checkout, mainRef)).toBe(base);
+            expect(await git(path, 'rev-parse', 'HEAD')).toBe(work);
+            expect(await Deno.readTextFile(incoming)).toBe('pending');
+            await Deno.remove(prePush);
+            await Deno.remove(incoming);
+            expect(await mergeWork(checkout, signal, recovery)).toEqual({
+                branch: workBranch,
+                mainCommit: work,
+                complete: true,
+            });
+            expect(await Deno.readTextFile(incoming)).toBe('original work\n');
+            await expect(Deno.lstat(path)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+        });
+    },
 });
 
 Deno.test({
@@ -1808,9 +1958,9 @@ Deno.test({
                     'Concurrent main',
                 );
                 const uploadPack = join(root, 'upload-pack');
-                const pending = join(checkout, 'keep');
+                const pending = join(checkout, 'changes', 'work.txt');
                 const action: Record<string, string> = {
-                    dirty: `printf pending > "${pending}"`,
+                    dirty: `mkdir "${dirname(pending)}" && printf pending > "${pending}"`,
                     branch: `git -C "${checkout}" switch "${alternate}"`,
                     tip: `git -C "${checkout}" update-ref "${mainRef}" "${otherTip}" "${base}"`,
                 };
@@ -1821,7 +1971,7 @@ Deno.test({
                 );
                 await git(checkout, 'config', 'remote.origin.uploadpack', uploadPack);
                 const message: Record<string, string> = {
-                    dirty: 'Publishing linked work requires a clean working tree',
+                    dirty: 'changes/work.txt',
                     branch: 'The invoking checkout is no longer on local main',
                     tip: 'The local main tip changed',
                 };

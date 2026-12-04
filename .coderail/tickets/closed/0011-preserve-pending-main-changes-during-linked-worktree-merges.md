@@ -2,11 +2,12 @@
 id: "0011"
 slug: "preserve-pending-main-changes-during-linked-worktree-merges"
 title: "Preserve pending main changes during linked worktree merges"
-status: "open"
+status: "closed"
 created_at: "2026-12-03T20:36:13.720Z"
-updated_at: "2026-12-03T20:36:13.720Z"
+updated_at: "2026-12-04T07:05:18.972Z"
 dependencies:
   - "0007"
+reason: "done"
 ---
 
 # Preserve pending main changes during linked worktree merges
@@ -15,8 +16,8 @@ Allow compatible staged, unstaged, and untracked changes in the checkout holding
 
 ## Tasks
 
-1. [ ] Cover compatible pending changes, conflicts, and post-publication recovery
-2. [ ] Preflight and apply a preserving fast-forward on local main
+1. [x] Cover compatible pending changes, conflicts, and post-publication recovery
+2. [x] Preflight and apply a preserving fast-forward on local main
 
 ## Task details
 
