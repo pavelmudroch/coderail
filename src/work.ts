@@ -1,4 +1,4 @@
-import { dirname, join, normalize, relative, SEPARATOR } from '@std/path';
+import { basename, dirname, join, normalize, relative, SEPARATOR } from '@std/path';
 import { Text } from '@utils';
 
 export type WorkStatus = {
@@ -44,7 +44,8 @@ export type WorkMergeResult =
 const workPrefix = 'coderail/work/';
 const mainBranchRef = 'refs/heads/main';
 const originMainRef = 'refs/remotes/origin/main';
-const worktreeDirectory = '.coderail/worktrees';
+export const worktreeDirectory = '.coderail/worktrees';
+const commonDirArguments = ['rev-parse', '--path-format=absolute', '--git-common-dir'];
 const carryPathspec = ['--', '.', ':(top,exclude).coderail'];
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
@@ -52,6 +53,7 @@ type WorktreeRegistration = {
     path: string;
     ref?: string;
     tip?: string;
+    detached: boolean;
     locked: boolean;
 };
 
@@ -169,8 +171,15 @@ async function gitCheckoutEnvironment(
 async function worktreeRegistrations(
     cwd: string,
     signal: AbortSignal,
+    environment?: Record<string, string>,
 ): Promise<{ primary: string; registrations: WorktreeRegistration[] }> {
-    const listing = await git(cwd, signal, ['worktree', 'list', '--porcelain', '-z']);
+    const listing = await git(
+        cwd,
+        signal,
+        ['worktree', 'list', '--porcelain', '-z'],
+        undefined,
+        environment,
+    );
     const primary = normalize(listing.slice('worktree '.length, listing.indexOf('\0')));
     const registrations = listing
         .slice(0, -2)
@@ -181,6 +190,7 @@ async function worktreeRegistrations(
                 path: normalize(record.slice('worktree '.length, record.indexOf('\0'))),
                 ref: fields.find((field) => field.startsWith('branch '))?.slice('branch '.length),
                 tip: fields.find((field) => field.startsWith('HEAD '))?.slice('HEAD '.length),
+                detached: fields.includes('detached'),
                 locked: fields.some((field) => field === 'locked' || field.startsWith('locked ')),
             };
         });
@@ -243,6 +253,56 @@ export async function getWorkMergeContext(
         ),
         candidates,
     };
+}
+
+/** Finds the active project-local worktree when it belongs to the project checkout. */
+export async function getManagedProjectWorktree(
+    project: string,
+    cwd: string,
+    signal: AbortSignal,
+): Promise<string | undefined> {
+    const parent = `${join(project, worktreeDirectory)}${SEPARATOR}`;
+    if (!cwd.startsWith(parent)) {
+        return undefined;
+    }
+
+    try {
+        const environment = await gitCheckoutEnvironment(cwd, signal);
+        const projectPath = normalize(await Deno.realPath(project));
+        const path = await checkoutRoot(cwd, signal, environment);
+        const slug = basename(path);
+        if (dirname(path) !== join(projectPath, worktreeDirectory) || Text.slugify(slug) !== slug) {
+            return undefined;
+        }
+
+        const { registrations } = await worktreeRegistrations(path, signal, environment);
+        const registration = registrations.find((entry) => entry.path === path);
+        const managed = registration?.detached
+            ? (await git(
+                  path,
+                  signal,
+                  ['config', '--worktree', '--type=bool', '--get', 'core.sparseCheckout'],
+                  'allow-missing',
+                  environment,
+              )) === 'true'
+            : registration?.ref === `refs/heads/${workPrefix}${slug}`;
+        if (!managed) {
+            return undefined;
+        }
+
+        const [projectTop, projectCommonDir, worktreeCommonDir] = await Promise.all([
+            checkoutRoot(projectPath, signal, environment),
+            git(projectPath, signal, commonDirArguments, undefined, environment),
+            git(path, signal, commonDirArguments, undefined, environment),
+        ]);
+        if (projectTop === projectPath && projectCommonDir === worktreeCommonDir) {
+            return join(project, worktreeDirectory, slug);
+        }
+    } catch {
+        // A non-Git directory or stale registration has no shared worktree relationship.
+        signal.throwIfAborted();
+    }
+    return undefined;
 }
 
 export function workMergeSlugArgument(slug: string): string {
@@ -498,7 +558,6 @@ async function resolveStartProject(
     signal: AbortSignal,
 ): Promise<string> {
     const { primary, registrations } = await worktreeRegistrations(cwd, signal);
-    const commonDirArguments = ['rev-parse', '--path-format=absolute', '--git-common-dir'];
     const commonDir = await git(cwd, signal, commonDirArguments, undefined, environment);
     for (const candidate of [projectRoot, primary]) {
         if (candidate === undefined) {

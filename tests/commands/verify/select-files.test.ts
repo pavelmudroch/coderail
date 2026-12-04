@@ -10,12 +10,26 @@ Deno.test('selectFiles selects recursive explicit paths safely and deterministic
         for (const path of ['z', '.hidden', '..inside', '.gitignore', 'ignored', 'nested/a']) {
             await Deno.writeTextFile(join(root, path), path === '.gitignore' ? 'ignored' : '');
         }
+        await Deno.mkdir(join(root, '.coderail', 'worktrees', 'topic'), { recursive: true });
+        await Deno.mkdir(join(root, 'nested', '.coderail', 'worktrees'), { recursive: true });
+        await Deno.writeTextFile(join(root, '.coderail', 'config'), '');
+        await Deno.writeTextFile(join(root, '.coderail', 'worktrees', 'topic', 'hidden'), '');
+        await Deno.writeTextFile(join(root, 'nested', '.coderail', 'worktrees', 'visible'), '');
         await Deno.symlink(join(root, 'nested'), join(root, 'link'));
         await Deno.symlink(join(root, 'absent'), join(root, 'dangling'));
         const signal = new AbortController().signal;
         expect(
             await selectFiles(root, join(root, 'nested'), ['..', '../z'], false, signal),
-        ).toEqual(['..inside', '.gitignore', '.hidden', 'ignored', 'nested/a', 'z']);
+        ).toEqual([
+            '..inside',
+            '.coderail/config',
+            '.gitignore',
+            '.hidden',
+            'ignored',
+            'nested/.coderail/worktrees/visible',
+            'nested/a',
+            'z',
+        ]);
         expect(
             await selectFiles(root, root, ['link', 'link/a', 'dangling'], false, signal),
         ).toEqual([]);

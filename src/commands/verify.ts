@@ -1,6 +1,7 @@
 import { Cli } from '@cli';
 import type { Command, ParsedArguments } from '@commands';
 import { Log } from '@log';
+import { getManagedProjectWorktree } from '@work';
 
 import type { RunContext } from './helpers/command.ts';
 import { compileRules } from './verify/compile-rules.ts';
@@ -106,16 +107,22 @@ export class Verify implements Command<VerifyArguments> {
     }
 
     async run(context: RunContext<VerifyArguments>): Promise<void> {
-        const root = context.context.repositoryRoot;
-        if (!root) {
+        const { repositoryRoot, currentWorkingDirectory } = context.context;
+        if (!repositoryRoot) {
             throw new Error('No initialized project found. Run "cr init" first.');
         }
 
+        const root =
+            (await getManagedProjectWorktree(
+                repositoryRoot,
+                currentWorkingDirectory,
+                context.signal,
+            )) ?? repositoryRoot;
         const args = context.parsedArguments.args;
         const rules = compileRules(context.configuration.verify.rules);
         const files = await selectFiles(
             root,
-            context.context.currentWorkingDirectory,
+            currentWorkingDirectory,
             args.paths,
             args.changed,
             context.signal,

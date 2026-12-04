@@ -2,10 +2,16 @@ import { Cli } from '@cli';
 import type { Configuration } from '@conf';
 import { Log } from '@log';
 import { expect } from '@std/expect';
+import { join } from '@std/path';
 
 import { Verify } from '../../src/commands/verify.ts';
 
-function verifyCli(root: string, args: string[], signal?: AbortSignal): Deno.Command {
+function verifyCli(
+    root: string | undefined,
+    args: string[],
+    signal?: AbortSignal,
+    cwd?: string,
+): Deno.Command {
     return new Deno.Command(Deno.execPath(), {
         args: [
             'run',
@@ -13,11 +19,11 @@ function verifyCli(root: string, args: string[], signal?: AbortSignal): Deno.Com
             '--config',
             new URL('../../deno.json', import.meta.url).pathname,
             new URL('../../src/main.ts', import.meta.url).pathname,
-            '--cwd',
-            root,
+            ...(root === undefined ? [] : ['--cwd', root]),
             '--no-color',
             ...args,
         ],
+        cwd,
         stdout: 'piped',
         stderr: 'piped',
         env: { NO_COLOR: '1', LOG_LEVEL: 'normal' },
@@ -295,6 +301,118 @@ Deno.test(
         }
     },
 );
+
+Deno.test('Verify loads shared rules and runs verification from the active sparse checkout', async () => {
+    const fixture = await Deno.realPath(await Deno.makeTempDir());
+    const project = join(fixture, 'project');
+    const worktree = join(project, '.coderail', 'worktrees', 'verify-topic');
+    const record = join(fixture, 'commands.jsonl');
+    const decoder = new TextDecoder();
+    const invoke = async (cwd: string, args: string[], explicitCwd = false): Promise<string> => {
+        const result = await verifyCli(
+            explicitCwd ? cwd : undefined,
+            args,
+            undefined,
+            explicitCwd ? fixture : cwd,
+        ).output();
+        if (!result.success) {
+            throw new Error(decoder.decode(result.stderr));
+        }
+        return cliText(decoder.decode(result.stdout));
+    };
+    const git = async (...args: string[]): Promise<void> => {
+        const result = await new Deno.Command('git', { cwd: project, args }).output();
+        if (!result.success) {
+            throw new Error(decoder.decode(result.stderr));
+        }
+    };
+    const commands = async (): Promise<unknown[]> =>
+        (await Deno.readTextFile(record))
+            .trim()
+            .split('\n')
+            .map((line) => JSON.parse(line));
+    try {
+        await Deno.mkdir(join(project, 'src'), { recursive: true });
+        await invoke(project, ['init']);
+        const command = [
+            Deno.execPath(),
+            'eval',
+            `const [phase, file] = Deno.args;
+const contents = file ? Deno.readTextFileSync(file) : null;
+Deno.writeTextFileSync(${JSON.stringify(record)}, JSON.stringify([phase, Deno.cwd(), file ?? null, contents]) + '\\n', {append: true});`,
+        ];
+        await Deno.writeTextFile(
+            join(project, '.coderail', 'config'),
+            `[verify]
+pre = [${JSON.stringify([...command, 'pre'])}]
+post = [${JSON.stringify([...command, 'post'])}]
+[[verify.rules]]
+pattern = "src/\${file:**}"
+commands = [${JSON.stringify([...command, 'check', `src/\${file}`])}]
+`,
+        );
+        await Deno.writeTextFile(join(project, 'src', 'shared.txt'), 'base');
+        await git('init', '-q', '--initial-branch=main');
+        await git('add', '.');
+        await git(
+            '-c',
+            'user.name=Test',
+            '-c',
+            'user.email=test@example.com',
+            'commit',
+            '--no-gpg-sign',
+            '-qm',
+            'fixture',
+        );
+        await invoke(project, ['work', 'start', '--no', 'Verify topic']);
+        await expect(Deno.lstat(join(worktree, '.coderail'))).rejects.toBeInstanceOf(
+            Deno.errors.NotFound,
+        );
+        await Deno.writeTextFile(join(project, 'src', 'shared.txt'), 'primary');
+        await Deno.writeTextFile(join(project, 'src', 'primary.txt'), 'primary only');
+        await Deno.writeTextFile(join(worktree, 'src', 'shared.txt'), 'sparse');
+        await Deno.writeTextFile(join(worktree, 'src', 'linked.txt'), 'linked only');
+
+        const worktreeSource = join(worktree, 'src');
+        const cases = [
+            [
+                ['--changed'],
+                false,
+                [
+                    ['check', worktree, 'src/linked.txt', 'linked only'],
+                    ['check', worktree, 'src/shared.txt', 'sparse'],
+                ],
+            ],
+            [['shared.txt'], true, [['check', worktree, 'src/shared.txt', 'sparse']]],
+        ] as const;
+        for (const detached of [false, true]) {
+            if (detached) {
+                await git('-C', worktree, 'switch', '--detach');
+            }
+            for (const [args, explicitCwd, checks] of cases) {
+                const output = await invoke(worktreeSource, ['verify', '-s', ...args], explicitCwd);
+                expect(output.trim().split('\n')).toEqual(checks.map((check) => `${check[2]} ok`));
+                expect(await commands()).toEqual([
+                    ['pre', worktree, null, null],
+                    ...checks,
+                    ['post', worktree, null, null],
+                ]);
+                await Deno.remove(record);
+            }
+        }
+
+        const output = await invoke(project, ['verify', '-s', '.', './src/shared.txt']);
+        expect(output).not.toContain('.coderail/worktrees/');
+        expect(await commands()).toEqual([
+            ['pre', project, null, null],
+            ['check', project, 'src/primary.txt', 'primary only'],
+            ['check', project, 'src/shared.txt', 'primary'],
+            ['post', project, null, null],
+        ]);
+    } finally {
+        await Deno.remove(fixture, { recursive: true });
+    }
+});
 
 Deno.test(
     'Verify streams both pipes before a default check exits and reports hook and reused statuses',

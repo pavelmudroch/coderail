@@ -3,6 +3,7 @@ import { dirname, join } from '@std/path';
 
 import {
     abbreviateWorkCommit,
+    getManagedProjectWorktree,
     getWorkMergeContext,
     getWorkStatus,
     mergeWork,
@@ -35,6 +36,50 @@ async function commit(root: string, message: string): Promise<string> {
     );
     return await git(root, 'rev-parse', 'HEAD');
 }
+
+Deno.test('getManagedProjectWorktree verifies the active checkout and its project owner', async () => {
+    const root = await Deno.realPath(await Deno.makeTempDir());
+    const primary = join(root, 'primary');
+    const project = join(primary, '.coderail', 'worktrees', 'host');
+    await Deno.mkdir(project, { recursive: true });
+    try {
+        expect(await getManagedProjectWorktree(primary, primary, signal)).toBeUndefined();
+        expect(await getManagedProjectWorktree(primary, project, signal)).toBeUndefined();
+        await expect(
+            getManagedProjectWorktree(primary, project, AbortSignal.abort(new Error('cancelled'))),
+        ).rejects.toThrow('cancelled');
+
+        await git(primary, 'init', '--initial-branch=main');
+        await commit(primary, 'initial');
+        await git(primary, 'worktree', 'add', '-b', 'host', project);
+        expect(await getManagedProjectWorktree(primary, project, signal)).toBeUndefined();
+        const { path } = await startWork(
+            project,
+            'verify topic',
+            { mode: 'linked', carry: false, projectRoot: project },
+            signal,
+        );
+        const source = join(path, 'src');
+        await Deno.mkdir(source);
+        expect(await getManagedProjectWorktree(project, source, signal)).toBe(path);
+        expect(await getManagedProjectWorktree(primary, source, signal)).toBeUndefined();
+        await git(path, 'switch', '--detach');
+        expect(await getManagedProjectWorktree(project, source, signal)).toBe(path);
+        expect((await getWorkMergeContext(source, signal)).current).toBeUndefined();
+        await git(project, 'switch', '--detach');
+        expect(await getManagedProjectWorktree(primary, project, signal)).toBeUndefined();
+        const invalidSlug = join(primary, '.coderail', 'worktrees', 'Invalid Slug');
+        await git(primary, 'worktree', 'add', '--detach', invalidSlug);
+        expect(await getManagedProjectWorktree(primary, invalidSlug, signal)).toBeUndefined();
+
+        await Deno.rename(join(project, '.git'), join(root, 'host-git'));
+        expect(await getManagedProjectWorktree(project, source, signal)).toBeUndefined();
+        await git(project, 'init', '--initial-branch=main');
+        expect(await getManagedProjectWorktree(project, source, signal)).toBeUndefined();
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
 
 Deno.test('getWorkStatus separates missing comparisons from Git errors', async () => {
     const root = await Deno.makeTempDir();

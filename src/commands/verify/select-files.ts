@@ -1,4 +1,5 @@
 import { isAbsolute, join, relative, resolve, SEPARATOR } from '@std/path';
+import { worktreeDirectory } from '@work';
 
 export async function selectFiles(
     root: string,
@@ -8,6 +9,7 @@ export async function selectFiles(
     signal: AbortSignal,
 ): Promise<string[]> {
     root = resolve(root);
+    const worktrees = join(root, worktreeDirectory);
     const files = new Set<string>();
     async function walk(path: string): Promise<void> {
         signal.throwIfAborted();
@@ -17,7 +19,10 @@ export async function selectFiles(
             files.add(relative(root, path).split(SEPARATOR).join('/'));
         } else if (info.isDirectory) {
             for await (const entry of Deno.readDir(path)) {
-                await walk(join(path, entry.name));
+                const child = join(path, entry.name);
+                if (child !== worktrees) {
+                    await walk(child);
+                }
             }
         }
     }
