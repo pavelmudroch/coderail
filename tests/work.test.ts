@@ -6,6 +6,7 @@ import {
     getManagedProjectWorktree,
     getWorkMergeContext,
     getWorkStatus,
+    gitCheckoutEnvironment,
     mergeWork,
     startWork,
 } from '../src/work.ts';
@@ -1429,7 +1430,9 @@ Deno.test('linked fast-forward preserves the primary index, worktree and untrack
         const index = await git(checkout, 'diff', '--cached');
         const unstaged = await git(checkout, 'diff');
 
-        expect(await mergeWork(checkout, signal, await selectLinked(checkout))).toEqual({
+        const environment = await gitCheckoutEnvironment(checkout, signal);
+        const selection = await selectLinked(checkout);
+        expect(await mergeWork(checkout, signal, selection, environment)).toEqual({
             branch: workBranch,
             mainCommit: work,
             complete: true,

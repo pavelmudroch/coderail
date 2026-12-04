@@ -239,11 +239,18 @@ staging files leaves the committed range unchanged.
 Substitute the two reported commit IDs into `git diff <base> <head>` to see
 the aggregate patch.
 
-For linked work, run `cr work merge` from the checkout holding local `main`.
-It selects the only managed worktree automatically and asks for a slug when
-there are several. In scripts, specify the slug with `cr work merge some-work-title`.
+For linked work, usually run `cr work merge` from the Coderail project checkout
+holding local `main`. You can also run it from inside a managed project-local
+sparse worktree. It uses the project checkout for selection and integration.
+If cleanup removes the worktree containing your current directory, run
+`cd /path/to/project` to return to the project checkout. From a legacy sibling
+worktree, run merge from the checkout holding local `main`.
+
+The command selects the only managed worktree automatically and asks for a slug
+when there are several. In scripts, specify the slug with `cr work merge some-work-title`.
 The selected worktree must be clean. Compatible staged, unstaged, and untracked
-changes can stay in the local `main` checkout. If a pending change would be
+changes can stay in the local `main` checkout, including shared ticket and idea
+edits you can commit and publish separately. If a pending change would be
 affected by the fast-forward, the command reports the path before publishing.
 If Git index flags hide files from status, inspect and save any edits, then
 clear the reported flags before retrying.
@@ -254,9 +261,10 @@ after publication, pending or ignored files, an active Git operation, a lock,
 or a changed branch can block worktree removal. If the command confirms
 publication but reports remaining steps, resolve the blocker and run the printed
 `cr work merge --cleanup=<expected-work-tip> <slug>` command from local
-`main`. That command verifies that the original work commit is on
+`main`, or from a managed project-local worktree that still exists. That command
+verifies that the original work commit is on
 `origin/main` and guards branch deletion with that commit. It also works
-after the linked checkout has already been removed.
+after the linked checkout has already been removed once you return to the project checkout.
 
 For in-place work, run `cr work merge` from the clean work branch. Both
 workflows use Git authentication and work with or without a pull request.

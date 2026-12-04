@@ -1,10 +1,10 @@
 import { expect } from '@std/expect';
-import { join } from '@std/path';
+import { fromFileUrl, join } from '@std/path';
 
 import { Log } from '@log';
 import { Merge } from '../../../src/commands/work/merge.ts';
 import { captureOutput } from '../../log/helpers.ts';
-import { crOutput, git, runArchiveCommand } from '../archive/fixtures.ts';
+import { crOutput, git, runArchiveCommand, write } from '../archive/fixtures.ts';
 
 async function cli(
     cwd: string,
@@ -256,22 +256,27 @@ async function withLinkedFixture(
     }
 }
 
-Deno.test('work merge selects the single linked worktree from main and guides linked checkout users', async () => {
+Deno.test('work merge selects the single linked worktree when the project holds local main', async () => {
     await withLinkedFixture(async (checkout, origin, base, start) => {
         expect((await cli(checkout, 'merge')).stderr).toContain('No managed linked worktrees');
         expect((await cli(checkout, 'merge', 'missing')).stderr).toContain(
             'No managed worktree named "missing"',
         );
         const { path, tip } = await start('topic', true);
-        for (const args of [[], ['topic']]) {
-            const linked = await cli(path, 'merge', ...args);
-            expect(linked).toMatchObject({ code: 1, stdout: '' });
-            expect(linked.stderr).toContain(`Run "cr work merge topic" from "${checkout}"`);
-        }
+        const source = join(path, 'src');
+        await Deno.mkdir(source);
         await git(checkout, 'switch', '-c', 'other');
         expect((await cli(checkout, 'merge', 'topic')).stderr).toContain(
             'from the checkout on local main',
         );
+        const localMain = join(checkout, '..', 'local-main');
+        await git(checkout, 'worktree', 'add', localMain, 'main');
+        for (const args of [[], ['topic']]) {
+            const linked = await cli(source, 'merge', ...args);
+            expect(linked).toMatchObject({ code: 1, stdout: '' });
+            expect(linked.stderr).toContain(`Project checkout "${checkout}" must hold local main`);
+        }
+        await git(checkout, 'worktree', 'remove', localMain);
         await git(checkout, 'switch', 'main');
         expect(await git(origin, 'rev-parse', 'main')).toBe(base);
         expect(await cli(checkout, 'merge')).toMatchObject({
@@ -279,6 +284,139 @@ Deno.test('work merge selects the single linked worktree from main and guides li
             stdout: `Merged coderail/work/topic into main at ${tip} and cleaned up the linked worktree and work branches.\n`,
         });
         expect(await git(origin, 'rev-parse', 'main')).toBe(tip);
+    });
+});
+
+Deno.test('work merge from a managed source directory preserves pending shared metadata', async () => {
+    await withLinkedFixture(async (checkout, origin, _base, start) => {
+        const ticket = '.coderail/tickets/open/0001-metadata.md';
+        const idea = '.coderail/plans/metadata/IDEA.md';
+        await write(checkout, ticket, '# Shared ticket\n');
+        await git(checkout, 'add', ticket);
+        await git(checkout, 'commit', '--no-gpg-sign', '-m', 'Shared metadata');
+        await git(checkout, 'push', 'origin', 'main');
+        const base = await git(checkout, 'rev-parse', 'main');
+        const { path } = await start('topic', true);
+        const source = join(path, 'src');
+        await write(path, 'src/work.txt', 'Linked work\n');
+        await git(path, 'add', 'src/work.txt');
+        await git(path, 'commit', '--no-gpg-sign', '-m', 'Linked work');
+        const tip = await git(path, 'rev-parse', 'HEAD');
+
+        await write(checkout, idea, '# Committed idea\n');
+        await git(checkout, 'add', idea);
+        await git(checkout, 'commit', '--no-gpg-sign', '-m', 'Main-only idea');
+        expect((await cli(source, 'merge')).stderr).toContain(
+            'Local main contains commits outside the intended result',
+        );
+        expect(await git(origin, 'rev-parse', 'main')).toBe(base);
+        expect(await git(path, 'rev-parse', 'HEAD')).toBe(tip);
+        await git(checkout, 'reset', '--hard', base);
+
+        await write(checkout, ticket, '# Staged ticket\n');
+        await git(checkout, 'add', ticket);
+        await write(checkout, ticket, '# Unstaged ticket\n');
+        await write(checkout, idea, '# Untracked idea\n');
+        const status = await git(checkout, 'status', '--porcelain=v1', '-uall');
+        const foreign = join(checkout, '..', 'foreign');
+        await git(checkout, 'init', '--initial-branch=foreign', foreign);
+        const result = await mergeWithGitCheckout(source, foreign);
+        expect(result).toMatchObject({ code: 0, stderr: '' });
+        expect(result.stdout).toContain(`Merged coderail/work/topic into main at ${tip}`);
+        await expect(Deno.lstat(path)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+        expect(await git(origin, 'rev-parse', 'main')).toBe(tip);
+        expect(await git(checkout, 'rev-parse', 'HEAD')).toBe(tip);
+        expect(await git(checkout, 'status', '--porcelain=v1', '-uall')).toBe(status);
+        expect(await git(checkout, 'show', `:${ticket}`)).toBe('# Staged ticket');
+        expect(await Deno.readTextFile(join(checkout, ticket))).toBe('# Unstaged ticket\n');
+        expect(await Deno.readTextFile(join(checkout, idea))).toBe('# Untracked idea\n');
+    });
+});
+
+function mergeWithGitCheckout(
+    cwd: string,
+    checkout: string,
+    ...args: string[]
+): Promise<{ code: number; stdout: string; stderr: string }> {
+    return git(checkout, 'rev-parse', '--absolute-git-dir').then((gitDir) =>
+        mergeWithGitEnvironment(
+            cwd,
+            {
+                GIT_DIR: gitDir,
+                GIT_WORK_TREE: checkout,
+                GIT_INDEX_FILE: join(gitDir, 'index'),
+            },
+            ...args,
+        ),
+    );
+}
+
+async function mergeWithGitEnvironment(
+    cwd: string,
+    env: Record<string, string>,
+    ...args: string[]
+): Promise<{ code: number; stdout: string; stderr: string }> {
+    const { code, stdout, stderr } = await new Deno.Command(Deno.execPath(), {
+        cwd,
+        args: [
+            'run',
+            '-A',
+            fromFileUrl(new URL('../../../src/main.ts', import.meta.url)),
+            '--no-color',
+            'work',
+            'merge',
+            ...args,
+        ],
+        env,
+    }).output();
+    const decoder = new TextDecoder();
+    return { code, stdout: decoder.decode(stdout), stderr: decoder.decode(stderr) };
+}
+
+Deno.test('work merge keeps an unrelated nested checkout separate from the Coderail project', async () => {
+    await withLinkedFixture(async (checkout, origin, base, start) => {
+        const { path, tip } = await start('topic', true);
+        const nested = join(checkout, 'unrelated');
+        await git(checkout, 'init', '--initial-branch=main', nested);
+        const result = await mergeWithGitCheckout(nested, checkout);
+        expect(result.code).toBe(1);
+        expect(result.stderr).toContain('No managed linked worktrees are available to merge');
+        expect(await git(origin, 'rev-parse', 'main')).toBe(base);
+        expect(await git(path, 'rev-parse', 'HEAD')).toBe(tip);
+    });
+});
+
+Deno.test('work merge from an in-place source directory checks the caller’s alternate index', async () => {
+    await withLinkedFixture(async (checkout, origin, base) => {
+        await Deno.mkdir(join(checkout, '.coderail'));
+        const source = join(checkout, 'src');
+        await write(checkout, 'src/work.txt', 'Work\n');
+        await write(checkout, 'src/unrelated.txt', 'Unrelated\n');
+        const branch = 'coderail/work/topic';
+        await git(checkout, 'switch', '-c', branch);
+        await git(checkout, 'add', 'src');
+        await git(checkout, 'commit', '--no-gpg-sign', '-m', 'Work');
+        const tip = await git(checkout, 'rev-parse', 'HEAD');
+        const alternate = join(checkout, '.git', 'alternate-index');
+        await Deno.copyFile(join(checkout, '.git', 'index'), alternate);
+        const env = { GIT_INDEX_FILE: alternate };
+        const object = await git(checkout, 'rev-parse', 'HEAD:src/work.txt');
+        const staged = await new Deno.Command('git', {
+            cwd: checkout,
+            args: ['update-index', '--cacheinfo', `100644,${object},src/unrelated.txt`],
+            env,
+        }).output();
+        expect(staged.success).toBe(true);
+        const indexBefore = await Deno.readFile(alternate);
+        expect(await git(checkout, 'status', '--porcelain')).toBe('');
+
+        const result = await mergeWithGitEnvironment(source, env);
+        expect(result).toMatchObject({ code: 1, stdout: '' });
+        expect(result.stderr).toContain('Merging work requires a clean working tree');
+        expect(await git(origin, 'rev-parse', 'main')).toBe(base);
+        expect(await git(checkout, 'rev-parse', 'HEAD')).toBe(tip);
+        expect(await git(checkout, 'branch', '--show-current')).toBe(branch);
+        expect(await Deno.readFile(alternate)).toEqual(indexBefore);
     });
 });
 
@@ -344,7 +482,12 @@ Deno.test('work merge with an explicit slug reports and retries only outstanding
             append: true,
         });
         await Deno.writeTextFile(retained, 'keep');
-        const partial = await cli(checkout, 'merge', 'second');
+        const source = join(second.path, 'src');
+        await Deno.mkdir(source);
+        expect((await cli(source, 'merge')).stderr).toContain('Select a worktree with');
+        const foreign = join(checkout, '..', 'foreign');
+        await git(checkout, 'init', '--initial-branch=foreign', foreign);
+        const partial = await mergeWithGitCheckout(source, foreign, 'second');
         expect(partial).toMatchObject({ code: 1, stdout: '' });
         expect(partial.stderr).toContain(`was integrated into origin/main at ${second.tip}`);
         expect(partial.stderr).toContain(
@@ -358,17 +501,17 @@ Deno.test('work merge with an explicit slug reports and retries only outstanding
         expect(await git(origin, 'rev-parse', 'main')).toBe(second.tip);
         expect(await Deno.readTextFile(retained)).toBe('keep');
         await Deno.remove(retained);
-        const cleanup = ['merge', `--cleanup=${second.tip}`, 'second'];
+        const cleanup = [`--cleanup=${second.tip}`, 'second'];
         const configLock = join(checkout, '.git', 'config.lock');
         await Deno.writeTextFile(configLock, '');
-        const afterRemoval = await cli(checkout, ...cleanup);
+        const afterRemoval = await mergeWithGitCheckout(source, foreign, ...cleanup);
         expect(afterRemoval).toMatchObject({ code: 1, stdout: '' });
         expect(afterRemoval.stderr).toContain(
             'Still to do: remove the local work branch configuration.',
         );
         expect(afterRemoval.stderr).not.toContain('Linked checkout:');
         await expect(Deno.lstat(second.path)).rejects.toBeInstanceOf(Deno.errors.NotFound);
-        const remaining = await cli(checkout, ...cleanup);
+        const remaining = await cli(checkout, 'merge', ...cleanup);
         expect(remaining).toMatchObject({ code: 1, stdout: '' });
         expect(remaining.stderr).toContain(
             'Still to do: remove the local work branch configuration.',
@@ -376,7 +519,7 @@ Deno.test('work merge with an explicit slug reports and retries only outstanding
         expect(remaining.stderr).toContain(`cr work merge --cleanup=${second.tip} second`);
         expect(remaining.stderr).not.toContain('Linked checkout:');
         await Deno.remove(configLock);
-        expect(await cli(checkout, ...cleanup)).toMatchObject({ code: 0 });
+        expect(await cli(checkout, 'merge', ...cleanup)).toMatchObject({ code: 0 });
         expect(await git(first.path, 'rev-parse', 'HEAD')).toBe(first.tip);
     });
 });

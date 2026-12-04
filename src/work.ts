@@ -134,13 +134,17 @@ async function requireWorkingTree(
     cwd: string,
     signal: AbortSignal,
     operation: string,
+    environment?: Record<string, string>,
 ): Promise<void> {
-    if ((await git(cwd, signal, ['rev-parse', '--is-inside-work-tree'])) !== 'true') {
+    if (
+        (await git(cwd, signal, ['rev-parse', '--is-inside-work-tree'], undefined, environment)) !==
+        'true'
+    ) {
         throw new Error(`${operation} requires a Git working tree.`);
     }
 }
 
-async function checkoutRoot(
+export async function checkoutRoot(
     cwd: string,
     signal: AbortSignal,
     environment?: Record<string, string>,
@@ -232,17 +236,18 @@ function managedWorktrees(
 export async function getWorkMergeContext(
     cwd: string,
     signal: AbortSignal,
+    environment?: Record<string, string>,
 ): Promise<{
     onMain: boolean;
     mainPath?: string;
     current?: ManagedWorktree;
     candidates: ManagedWorktree[];
 }> {
-    await requireWorkingTree(cwd, signal, 'Merging work');
+    await requireWorkingTree(cwd, signal, 'Merging work', environment);
     const [root, ref, { primary, registrations }] = await Promise.all([
-        checkoutRoot(cwd, signal),
-        git(cwd, signal, ['symbolic-ref', '--quiet', 'HEAD'], 'allow-missing'),
-        worktreeRegistrations(cwd, signal),
+        checkoutRoot(cwd, signal, environment),
+        git(cwd, signal, ['symbolic-ref', '--quiet', 'HEAD'], 'allow-missing', environment),
+        worktreeRegistrations(cwd, signal, environment),
     ]);
     const candidates = managedWorktrees(primary, registrations);
     return {
@@ -796,8 +801,19 @@ async function writeUntrackedWorkFile(cwd: string, file: UntrackedWorkFile): Pro
     }
 }
 
-async function branchTip(cwd: string, signal: AbortSignal, ref: string): Promise<string | null> {
-    const refs = await git(cwd, signal, ['for-each-ref', '--format=%(refname) %(objectname)', ref]);
+async function branchTip(
+    cwd: string,
+    signal: AbortSignal,
+    ref: string,
+    environment?: Record<string, string>,
+): Promise<string | null> {
+    const refs = await git(
+        cwd,
+        signal,
+        ['for-each-ref', '--format=%(refname) %(objectname)', ref],
+        undefined,
+        environment,
+    );
     return (
         refs
             .split('\n')
@@ -817,8 +833,19 @@ async function readWorktreeState(path: string): Promise<string> {
     }
 }
 
-async function branchInUse(cwd: string, signal: AbortSignal, ref: string): Promise<boolean> {
-    const listing = await git(cwd, signal, ['worktree', 'list', '--porcelain', '-z']);
+async function branchInUse(
+    cwd: string,
+    signal: AbortSignal,
+    ref: string,
+    environment?: Record<string, string>,
+): Promise<boolean> {
+    const listing = await git(
+        cwd,
+        signal,
+        ['worktree', 'list', '--porcelain', '-z'],
+        undefined,
+        environment,
+    );
     const fields = listing.split('\0');
     if (fields.includes(`branch ${ref}`)) {
         return true;
@@ -828,11 +855,7 @@ async function branchInUse(cwd: string, signal: AbortSignal, ref: string): Promi
     }
 
     // A rebase or bisect can reserve a branch while the worktree has detached HEAD.
-    const commonDir = await git(cwd, signal, [
-        'rev-parse',
-        '--path-format=absolute',
-        '--git-common-dir',
-    ]);
+    const commonDir = await git(cwd, signal, commonDirArguments, undefined, environment);
     const linkedDir = join(commonDir, 'worktrees');
     const worktreeDirs = [commonDir];
     for await (const entry of Deno.readDir(linkedDir)) {
@@ -864,6 +887,7 @@ async function isAncestor(
     signal: AbortSignal,
     ancestor: string,
     descendant: string,
+    environment?: Record<string, string>,
 ): Promise<boolean> {
     return (
         (await git(
@@ -878,11 +902,17 @@ async function isAncestor(
                 descendant,
             ],
             'allow-missing',
+            environment,
         )) !== null
     );
 }
 
-async function fetchMain(cwd: string, signal: AbortSignal, source: string): Promise<string> {
+async function fetchMain(
+    cwd: string,
+    signal: AbortSignal,
+    source: string,
+    environment?: Record<string, string>,
+): Promise<string> {
     await git(
         cwd,
         signal,
@@ -897,8 +927,15 @@ async function fetchMain(cwd: string, signal: AbortSignal, source: string): Prom
             `+${mainBranchRef}:${originMainRef}`,
         ],
         'allow-stderr',
+        environment,
     );
-    return await git(cwd, signal, ['show-ref', '--verify', '--hash', originMainRef]);
+    return await git(
+        cwd,
+        signal,
+        ['show-ref', '--verify', '--hash', originMainRef],
+        undefined,
+        environment,
+    );
 }
 
 async function remoteBranchTip(
@@ -906,8 +943,15 @@ async function remoteBranchTip(
     signal: AbortSignal,
     source: string,
     ref: string,
+    environment?: Record<string, string>,
 ): Promise<string | undefined> {
-    const refs = await git(cwd, signal, ['ls-remote', '--refs', '--', source, ref], 'allow-stderr');
+    const refs = await git(
+        cwd,
+        signal,
+        ['ls-remote', '--refs', '--', source, ref],
+        'allow-stderr',
+        environment,
+    );
     return refs
         .split('\n')
         .map((entry) => entry.split('\t'))
@@ -1094,7 +1138,7 @@ async function validateManagedWorktree(
     environment: Record<string, string>,
     allowRemoved: boolean,
 ): Promise<WorktreeRegistration | undefined> {
-    const { primary, registrations } = await worktreeRegistrations(cwd, signal);
+    const { primary, registrations } = await worktreeRegistrations(cwd, signal, environment);
     const paths = managedPaths(primary, registrations, recovery.slug);
     const ref = `refs/heads/${workPrefix}${recovery.slug}`;
     const matches = registrations.filter(
@@ -1164,9 +1208,10 @@ async function currentWorkRecovery(
     cwd: string,
     signal: AbortSignal,
     recovery: WorkMergeRecovery,
+    environment: Record<string, string>,
 ): Promise<WorkMergeRecovery> {
     try {
-        const { primary, registrations } = await worktreeRegistrations(cwd, signal);
+        const { primary, registrations } = await worktreeRegistrations(cwd, signal, environment);
         const [candidate, duplicate] = managedWorktrees(primary, registrations).filter(
             ({ slug }) => slug === recovery.slug,
         );
@@ -1242,10 +1287,17 @@ export async function mergeWork(
     directory: string,
     signal: AbortSignal,
     selection?: WorkMergeSelection,
+    environment?: Record<string, string>,
 ): Promise<WorkMergeResult> {
-    await requireWorkingTree(directory, signal, 'Merging work');
-    const cwd = await checkoutRoot(directory, signal);
-    const currentRef = await git(cwd, signal, ['symbolic-ref', '--quiet', 'HEAD'], 'allow-missing');
+    await requireWorkingTree(directory, signal, 'Merging work', environment);
+    const cwd = await checkoutRoot(directory, signal, environment);
+    const currentRef = await git(
+        cwd,
+        signal,
+        ['symbolic-ref', '--quiet', 'HEAD'],
+        'allow-missing',
+        environment,
+    );
     const cleanup = selection !== undefined && 'expectedTip' in selection;
     const workRef =
         selection === undefined ? currentRef : `refs/heads/${workPrefix}${selection.slug}`;
@@ -1253,7 +1305,7 @@ export async function mergeWork(
         throw new Error('Merging work requires a checked-out coderail work branch.');
     }
     const branch = workRef.slice('refs/heads/'.length);
-    const localWorkTip = await branchTip(cwd, signal, workRef);
+    const localWorkTip = await branchTip(cwd, signal, workRef, environment);
     const workTip = cleanup ? selection.expectedTip : localWorkTip;
     if (workTip === null) {
         throw new Error('Merging work requires at least one commit on the current work branch.');
@@ -1269,10 +1321,12 @@ export async function mergeWork(
         if (currentRef !== mainBranchRef) {
             throw new Error('Merging linked work requires a checkout on local main.');
         }
-        const [{ primary, registrations }, environment] = await Promise.all([
-            worktreeRegistrations(cwd, signal),
-            gitCheckoutEnvironment(cwd, signal),
-        ]);
+        const linkedEnvironment = environment ?? (await gitCheckoutEnvironment(cwd, signal));
+        const { primary, registrations } = await worktreeRegistrations(
+            cwd,
+            signal,
+            linkedEnvironment,
+        );
         if (selection.slug === '' || Text.slugify(selection.slug) !== selection.slug) {
             throw new Error('Specify a valid Coderail work slug.');
         }
@@ -1288,11 +1342,11 @@ export async function mergeWork(
         }
         linked = {
             recovery: { slug: selection.slug, expectedTip: workTip },
-            environment,
+            environment: linkedEnvironment,
             expectedPath: cleanup ? undefined : selection.path,
         };
     } else {
-        const { current, mainPath } = await getWorkMergeContext(cwd, signal);
+        const { current, mainPath } = await getWorkMergeContext(cwd, signal, environment);
         if (current !== undefined) {
             const destination =
                 mainPath === undefined ? 'from a checkout on local main' : `from "${mainPath}"`;
@@ -1300,47 +1354,59 @@ export async function mergeWork(
                 `Run "cr work merge ${workMergeSlugArgument(current.slug)}" ${destination}.`,
             );
         }
-        await requireCleanWorkingTree(cwd, signal, 'Merging work');
+        await requireCleanWorkingTree(cwd, signal, 'Merging work', environment);
     }
 
-    const localMain = await branchTip(cwd, signal, mainBranchRef);
+    const localMain = await branchTip(cwd, signal, mainBranchRef, environment);
     if (localMain === null) {
         throw new Error('Merging work requires a local main branch.');
     }
-    if (linked === undefined && (await branchInUse(cwd, signal, mainBranchRef))) {
+    if (linked === undefined && (await branchInUse(cwd, signal, mainBranchRef, environment))) {
         throw new Error(
             'Local main is checked out in another worktree or reserved by a Git operation. Free that branch first.',
         );
     }
 
-    const pushUrls = await git(cwd, signal, ['remote', 'get-url', '--push', '--all', 'origin']);
+    const pushUrls = await git(
+        cwd,
+        signal,
+        ['remote', 'get-url', '--push', '--all', 'origin'],
+        undefined,
+        environment,
+    );
     if (pushUrls.includes('\n')) {
         throw new Error('Merging work requires origin to have a single push destination.');
     }
-    const fetchUrl = await git(cwd, signal, ['remote', 'get-url', 'origin']);
+    const fetchUrl = await git(
+        cwd,
+        signal,
+        ['remote', 'get-url', 'origin'],
+        undefined,
+        environment,
+    );
     // Read the same repository that will receive the main update and work branch deletion.
     const source = pushUrls === fetchUrl ? 'origin' : pushUrls;
-    const remoteMain = await fetchMain(cwd, signal, source);
-    const publishedWork = await remoteBranchTip(cwd, signal, source, workRef);
+    const remoteMain = await fetchMain(cwd, signal, source, environment);
+    const publishedWork = await remoteBranchTip(cwd, signal, source, workRef, environment);
     if (publishedWork !== undefined && publishedWork !== workTip) {
         throw new Error(
             `The published work branch "${branch}" differs from the local branch. Reconcile their tips first.`,
         );
     }
 
-    const integrated = await isAncestor(cwd, signal, workTip, remoteMain);
+    const integrated = await isAncestor(cwd, signal, workTip, remoteMain, environment);
     if (cleanup && !integrated) {
         throw new Error(
             'The expected work tip is not integrated into origin/main. Check the published commit before retrying cleanup.',
         );
     }
-    if (!integrated && !(await isAncestor(cwd, signal, remoteMain, workTip))) {
+    if (!integrated && !(await isAncestor(cwd, signal, remoteMain, workTip, environment))) {
         throw new Error(
             'Origin main cannot fast-forward to the work tip. Integrate the current origin/main into the work branch first.',
         );
     }
     const intendedMain = integrated ? remoteMain : workTip;
-    if (!(await isAncestor(cwd, signal, localMain, intendedMain))) {
+    if (!(await isAncestor(cwd, signal, localMain, intendedMain, environment))) {
         throw new Error(
             'Local main contains commits outside the intended result. Reconcile local main first.',
         );
@@ -1375,13 +1441,19 @@ export async function mergeWork(
         );
     }
     if (!integrated) {
-        await git(cwd, signal, [...push, 'origin', `${workTip}:${mainBranchRef}`], 'allow-stderr');
+        await git(
+            cwd,
+            signal,
+            [...push, 'origin', `${workTip}:${mainBranchRef}`],
+            'allow-stderr',
+            environment,
+        );
     }
 
     let mainCommit: string;
     try {
-        mainCommit = await fetchMain(cwd, signal, source);
-        if (!(await isAncestor(cwd, signal, workTip, mainCommit))) {
+        mainCommit = await fetchMain(cwd, signal, source, environment);
+        if (!(await isAncestor(cwd, signal, workTip, mainCommit, environment))) {
             throw new Error('The current origin/main tip does not contain the work tip.');
         }
     } catch (error) {
@@ -1391,8 +1463,11 @@ export async function mergeWork(
     let remaining = 'synchronize local main and clean up the work branches';
     let worktreeCleanupFinished = false;
     try {
-        const currentMain = await branchTip(cwd, signal, mainBranchRef);
-        if (currentMain === null || !(await isAncestor(cwd, signal, currentMain, mainCommit))) {
+        const currentMain = await branchTip(cwd, signal, mainBranchRef, environment);
+        if (
+            currentMain === null ||
+            !(await isAncestor(cwd, signal, currentMain, mainCommit, environment))
+        ) {
             throw new Error('Local main can no longer fast-forward to the published result.');
         }
         if (linked === undefined) {
@@ -1401,6 +1476,7 @@ export async function mergeWork(
                 signal,
                 ['switch', '--no-guess', '--no-overwrite-ignore', 'main'],
                 'allow-stderr',
+                environment,
             );
         } else {
             await requirePreservingLinkedMainUpdate(
@@ -1416,12 +1492,17 @@ export async function mergeWork(
             signal,
             ['merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', mainCommit],
             'allow-stderr',
-            linked?.environment,
+            linked?.environment ?? environment,
         );
         if (
-            (await git(cwd, signal, ['symbolic-ref', '--quiet', 'HEAD'], 'allow-missing')) !==
-                mainBranchRef ||
-            (await branchTip(cwd, signal, mainBranchRef)) !== mainCommit
+            (await git(
+                cwd,
+                signal,
+                ['symbolic-ref', '--quiet', 'HEAD'],
+                'allow-missing',
+                environment,
+            )) !== mainBranchRef ||
+            (await branchTip(cwd, signal, mainBranchRef, environment)) !== mainCommit
         ) {
             throw new Error('Local main did not reach the published result.');
         }
@@ -1430,7 +1511,7 @@ export async function mergeWork(
                 ? 'remove the remote and local work branches'
                 : 'remove the remote work branch and finish linked worktree cleanup';
         if (publishedWork === undefined) {
-            if ((await remoteBranchTip(cwd, signal, source, workRef)) !== undefined) {
+            if ((await remoteBranchTip(cwd, signal, source, workRef, environment)) !== undefined) {
                 throw new Error('The work branch was published during finalization.');
             }
         } else {
@@ -1444,6 +1525,7 @@ export async function mergeWork(
                     `:${workRef}`,
                 ],
                 'allow-stderr',
+                environment,
             );
         }
         if (linked !== undefined) {
@@ -1462,13 +1544,19 @@ export async function mergeWork(
             worktreeCleanupFinished = true;
         }
         remaining = 'remove the local work branch';
-        if (await branchInUse(cwd, signal, workRef)) {
+        if (await branchInUse(cwd, signal, workRef, environment)) {
             throw new Error(
                 'The work branch is checked out in another worktree or reserved by a Git operation.',
             );
         }
         if (localWorkTip !== null) {
-            await git(cwd, signal, ['update-ref', '--no-deref', '-d', workRef, workTip]);
+            await git(
+                cwd,
+                signal,
+                ['update-ref', '--no-deref', '-d', workRef, workTip],
+                undefined,
+                environment,
+            );
         }
     } catch (error) {
         return {
@@ -1480,7 +1568,7 @@ export async function mergeWork(
             ...(linked && {
                 recovery: worktreeCleanupFinished
                     ? linked.recovery
-                    : await currentWorkRecovery(cwd, signal, linked.recovery),
+                    : await currentWorkRecovery(cwd, signal, linked.recovery, linked.environment),
             }),
         };
     }
@@ -1493,12 +1581,19 @@ export async function mergeWork(
             signal,
             ['config', '--local', '--name-only', '--get-regexp', '^branch\\.'],
             'allow-missing',
+            environment,
         );
         if (keys?.split('\n').some((key) => key.slice(0, key.lastIndexOf('.')) === section)) {
-            if ((await branchTip(cwd, signal, workRef)) !== null) {
+            if ((await branchTip(cwd, signal, workRef, environment)) !== null) {
                 throw new Error('The local work branch was recreated during cleanup.');
             }
-            await git(cwd, signal, ['config', '--local', '--remove-section', section]);
+            await git(
+                cwd,
+                signal,
+                ['config', '--local', '--remove-section', section],
+                undefined,
+                environment,
+            );
         }
     } catch (error) {
         return {

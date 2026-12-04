@@ -1,8 +1,12 @@
 import { Cli } from '@cli';
 import type { Command, ParsedArguments, RunContext } from '@commands';
 import { Log } from '@log';
+import { isAbsolute, relative, SEPARATOR } from '@std/path';
 import {
+    checkoutRoot,
+    getManagedProjectWorktree,
     getWorkMergeContext,
+    gitCheckoutEnvironment,
     mergeWork,
     type WorkMergeSelection,
     workMergeSlugArgument,
@@ -70,6 +74,7 @@ export class Merge implements Command<MergeArguments> {
             '  cr work merge --cleanup=<expected-work-tip> <slug>',
             '',
             '  From local main, merge a managed worktree and clean it up.',
+            '  A project-local worktree can merge through its project checkout on local main.',
             '  For in-place work, run without a slug on the clean work branch.',
             '',
             'Options:',
@@ -88,9 +93,36 @@ export class Merge implements Command<MergeArguments> {
         configuration,
         parsedArguments,
     }: RunContext<MergeArguments>): Promise<void> {
-        const cwd = context.currentWorkingDirectory;
+        let cwd = context.currentWorkingDirectory;
+        let environment: Record<string, string> | undefined;
+        let projectTarget: string | undefined;
+        if (context.repositoryRoot !== undefined) {
+            const project = await Deno.realPath(context.repositoryRoot);
+            const caller = await Deno.realPath(cwd);
+            if (caller !== project) {
+                const physicalEnvironment = await gitCheckoutEnvironment(caller, signal);
+                const callerCheckout = await checkoutRoot(caller, signal, physicalEnvironment);
+                const projectFromCheckout = relative(callerCheckout, project);
+                if (
+                    isAbsolute(projectFromCheckout) ||
+                    projectFromCheckout.split(SEPARATOR)[0] === '..'
+                ) {
+                    // Across a checkout boundary, Git overrides must not change the target.
+                    environment = physicalEnvironment;
+                    if ((await getManagedProjectWorktree(project, caller, signal)) !== undefined) {
+                        cwd = project;
+                        projectTarget = project;
+                    }
+                }
+            }
+        }
         const { slug, expectedTip } = parsedArguments.args;
-        const { onMain, candidates, current } = await getWorkMergeContext(cwd, signal);
+        const { onMain, candidates, current } = await getWorkMergeContext(cwd, signal, environment);
+        if (projectTarget !== undefined && !onMain) {
+            throw new Error(
+                `Project checkout "${projectTarget}" must hold local main to merge linked work.`,
+            );
+        }
         let selection: WorkMergeSelection | undefined;
         if (onMain) {
             if (slug !== undefined) {
@@ -125,7 +157,7 @@ export class Merge implements Command<MergeArguments> {
         } else if (slug !== undefined && current === undefined) {
             throw new Error('Run "cr work merge <slug>" from the checkout on local main.');
         }
-        const result = await mergeWork(cwd, signal, selection);
+        const result = await mergeWork(cwd, signal, selection, environment);
         if (!result.complete) {
             const status =
                 result.mainCommit === null
