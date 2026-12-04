@@ -255,7 +255,8 @@ affected by the fast-forward, the command reports the path before publishing.
 If Git index flags hide files from status, inspect and save any edits, then
 clear the reported flags before retrying.
 
-The command publishes the original commits to `origin/main`, synchronizes
+When a fast-forward is possible, the command publishes the original commits to
+`origin/main`, synchronizes
 local `main`, then removes the selected worktree and its work branches. Even
 after publication, pending or ignored files, an active Git operation, a lock,
 or a changed branch can block worktree removal. If the command confirms
@@ -268,11 +269,27 @@ after the linked checkout has already been removed once you return to the projec
 
 For in-place work, run `cr work merge` from the clean work branch. Both
 workflows use Git authentication and work with or without a pull request.
-The work tip must match the published work branch if one exists. It must
-already be in the remote `main` history or be able to fast-forward it. Local
-`main` must exist and be able to fast-forward to the result. For in-place
-work, other checkouts and in-progress Git operations must release local
-`main`. Origin must have one push destination.
+The work tip must match the published work branch if one exists. Local
+`main` must exist. For in-place work, other checkouts and in-progress Git
+operations must release local `main`. Origin must have one push destination.
+
+If work lacks commits from `main`, the command shows its rebase target and
+asks for approval. It chooses the newer of local `main` and `origin/main`
+when one contains the other. Reconcile their histories first if they have
+diverged. Use `--yes` to approve the rebase or `--no` to print the plan
+and stop. A non-interactive call without either flag also prints the plan
+and stops. A normal fast-forward needs no approval.
+
+The rebase runs in the selected work checkout. If it conflicts, resolve the
+conflicts there and use `git rebase --continue`, or use `git rebase --abort`.
+For published work, use the displayed branch and verified lease to update
+the remote after resolving conflicts. When the command completes a rebase
+of a published branch, it pushes that work branch with a lease pinned to
+its previously verified commit. It leaves `main` and the work checkout
+in place while you review the updated PR, even with `--yes`. Run the
+printed merge command again after review. For unpublished work, the same
+invocation resumes the fast-forward after rebase. Updates to `origin/main`
+always use a regular fast-forward push.
 
 An in-place merge leaves local `main` checked out at the published commit
 and removes the local work branch, its repository-local Git configuration,

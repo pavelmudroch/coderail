@@ -28,6 +28,26 @@ export type WorkMergeSelection = ManagedWorktree | { slug: string; expectedTip: 
 
 type WorkMergeRecovery = { slug: string; path?: string; expectedTip: string };
 
+export type WorkRebasePlan = {
+    branch: string;
+    checkout: string;
+    target: string;
+    targetName: 'local main' | 'origin/main';
+    publishedTip?: string;
+};
+
+type WorkRebaseApproval = (plan: WorkRebasePlan) => boolean;
+
+type WorkRebaseResult =
+    | { branch: string; mainCommit: null; complete: false; reviewCommit: string; error?: never }
+    | {
+          branch: string;
+          mainCommit: null;
+          complete: false;
+          rebase: { plan: WorkRebasePlan; stage: 'rebase' | 'push' };
+          error: unknown;
+      };
+
 export type WorkMergeResult =
     | { branch: string; mainCommit: string; complete: true }
     | {
@@ -39,11 +59,19 @@ export type WorkMergeResult =
           localBranchDeleted?: true;
           recovery?: WorkMergeRecovery;
       }
-    | { branch: string; mainCommit: null; complete: false; error: unknown };
+    | { branch: string; mainCommit: null; complete: false; error: unknown }
+    | WorkRebaseResult;
+
+type LinkedMerge = {
+    recovery: WorkMergeRecovery;
+    environment: Record<string, string>;
+    expectedPath?: string | null;
+};
 
 const workPrefix = 'coderail/work/';
 const mainBranchRef = 'refs/heads/main';
 const originMainRef = 'refs/remotes/origin/main';
+const safePush = ['push', '--no-mirror', '--no-follow-tags', '--recurse-submodules=no'];
 export const worktreeDirectory = '.coderail/worktrees';
 const commonDirArguments = ['rev-parse', '--path-format=absolute', '--git-common-dir'];
 const carryPathspec = ['--', '.', ':(top,exclude).coderail'];
@@ -973,7 +1001,7 @@ async function pathExists(path: string): Promise<boolean> {
 async function requireVisibleWorktreeChanges(
     cwd: string,
     signal: AbortSignal,
-    environment: Record<string, string>,
+    environment?: Record<string, string>,
 ): Promise<void> {
     const index = await git(
         cwd,
@@ -1227,7 +1255,7 @@ async function currentWorkRecovery(
 async function requireNoWorktreeOperation(
     path: string,
     signal: AbortSignal,
-    environment: Record<string, string>,
+    environment?: Record<string, string>,
 ): Promise<void> {
     const dir = await git(
         path,
@@ -1283,11 +1311,291 @@ async function removeManagedWorktree(
     await git(cwd, signal, ['worktree', 'remove', '--', path], 'allow-stderr', environment);
 }
 
+type WorkMergeRemote = {
+    read: string;
+    push: string;
+    environment?: Record<string, string>;
+};
+
+function pinWorkMergeRemote(url: string, environment?: Record<string, string>): WorkMergeRemote {
+    // Git rewrites a destination once. Bind a unique URL to the effective push URL so neither
+    // a later change to origin nor a second insteadOf/pushInsteadOf rule can redirect it.
+    const pinned = `coderail-pinned:${crypto.randomUUID()}`;
+    const config = { ...(environment ?? Deno.env.toObject()) };
+    const count = Number(config.GIT_CONFIG_COUNT ?? 0);
+    config.GIT_CONFIG_COUNT = String(count + 2);
+    config[`GIT_CONFIG_KEY_${count}`] = `url.${url}.insteadOf`;
+    config[`GIT_CONFIG_VALUE_${count}`] = pinned;
+    config[`GIT_CONFIG_KEY_${count + 1}`] = `url.${url}.pushInsteadOf`;
+    config[`GIT_CONFIG_VALUE_${count + 1}`] = pinned;
+    return { read: pinned, push: pinned, environment: config };
+}
+
+type RebaseWorkOptions = {
+    cwd: string;
+    signal: AbortSignal;
+    environment?: Record<string, string>;
+    linked?: LinkedMerge;
+    workRef: string;
+    workTip: string;
+    localMain: string;
+    remoteMain: string;
+    publishedWork?: string;
+    pushUrl: string;
+    approve: WorkRebaseApproval;
+    reason: string;
+};
+
+async function requireSafeRebaseFiles(
+    cwd: string,
+    signal: AbortSignal,
+    target: string,
+    workTip: string,
+    environment?: Record<string, string>,
+): Promise<void> {
+    const ignored = await git(
+        cwd,
+        signal,
+        ['ls-files', '--others', '--ignored', '--exclude-standard', '-z'],
+        undefined,
+        environment,
+    );
+    if (ignored === '') {
+        return;
+    }
+
+    // Checkout of the new base and replay of intermediate commits can each overwrite ignored files.
+    const diffPaths = ['--name-only', '--no-renames', '-z'];
+    const [baseChanges, replayChanges] = await Promise.all([
+        git(cwd, signal, ['diff', ...diffPaths, workTip, target, '--'], undefined, environment),
+        git(
+            cwd,
+            signal,
+            [
+                'log',
+                '--format=',
+                '--diff-merges=first-parent',
+                ...diffPaths,
+                `${target}..${workTip}`,
+                '--',
+            ],
+            undefined,
+            environment,
+        ),
+    ]);
+    const affected = (baseChanges + replayChanges).split('\0').slice(0, -1);
+    const collision = ignored
+        .split('\0')
+        .slice(0, -1)
+        .find((path) => affected.some((file) => pathsOverlap(path, file)));
+    if (collision !== undefined) {
+        throw new Error(
+            `Rebasing work could overwrite the ignored path ${JSON.stringify(collision)} in "${cwd}". Move it out of the checkout before retrying.`,
+        );
+    }
+}
+
+async function rebaseWork({
+    cwd,
+    signal,
+    environment,
+    linked,
+    workRef,
+    workTip,
+    localMain,
+    remoteMain,
+    publishedWork,
+    pushUrl,
+    approve,
+    reason,
+}: RebaseWorkOptions): Promise<WorkRebaseResult | { tip: string; remote: WorkMergeRemote }> {
+    const remoteIsLatest = await isAncestor(cwd, signal, localMain, remoteMain, environment);
+    if (!remoteIsLatest && !(await isAncestor(cwd, signal, remoteMain, localMain, environment))) {
+        throw new Error('Local main and origin/main have diverged. Reconcile them before merging.');
+    }
+    const target = remoteIsLatest ? remoteMain : localMain;
+    const remote = pinWorkMergeRemote(pushUrl, environment);
+    const workEnvironment = linked?.environment ?? environment;
+    const requireCheckout = async (tip: string): Promise<string> => {
+        const path =
+            linked === undefined
+                ? cwd
+                : (
+                      await validateManagedWorktree(
+                          cwd,
+                          signal,
+                          { ...linked.recovery, expectedTip: tip },
+                          linked.expectedPath,
+                          linked.environment,
+                          false,
+                      )
+                  )?.path;
+        if (
+            path === undefined ||
+            (await git(
+                path,
+                signal,
+                ['symbolic-ref', '--quiet', 'HEAD'],
+                'allow-missing',
+                workEnvironment,
+            )) !== workRef ||
+            (await git(
+                path,
+                signal,
+                ['rev-parse', '--verify', 'HEAD'],
+                undefined,
+                workEnvironment,
+            )) !== tip
+        ) {
+            throw new Error('The work checkout or branch tip changed. Inspect it before retrying.');
+        }
+        if (linked === undefined && (await branchInUse(cwd, signal, mainBranchRef, environment))) {
+            throw new Error(
+                'Local main is now checked out or reserved by a Git operation. Free that branch before retrying.',
+            );
+        }
+        await requireNoWorktreeOperation(path, signal, workEnvironment);
+        await requireVisibleWorktreeChanges(path, signal, workEnvironment);
+        await requireCleanWorkingTree(path, signal, 'Rebasing work', workEnvironment);
+        return path;
+    };
+    const commonDir = await git(cwd, signal, commonDirArguments, undefined, environment);
+    const requireTarget = async (): Promise<void> => {
+        const currentPushUrl = await git(
+            cwd,
+            signal,
+            ['remote', 'get-url', '--push', '--all', 'origin'],
+            undefined,
+            environment,
+        );
+        if (
+            currentPushUrl !== pushUrl ||
+            (await git(cwd, signal, commonDirArguments, undefined, environment)) !== commonDir ||
+            (await branchTip(cwd, signal, mainBranchRef, environment)) !== localMain ||
+            (await fetchMain(cwd, signal, remote.read, remote.environment)) !== remoteMain
+        ) {
+            throw new Error(
+                'Main or the origin push destination changed. Inspect it before retrying.',
+            );
+        }
+    };
+    const checkout = await requireCheckout(workTip);
+    const plan: WorkRebasePlan = {
+        branch: workRef.slice('refs/heads/'.length),
+        checkout,
+        target,
+        targetName: remoteIsLatest ? 'origin/main' : 'local main',
+        publishedTip: publishedWork,
+    };
+    if (!approve(plan)) {
+        throw new Error(
+            `${reason} Rebase was not approved. Review the plan and rerun with --yes to proceed.`,
+        );
+    }
+    await requireTarget();
+    if (
+        (await remoteBranchTip(cwd, signal, remote.read, workRef, remote.environment)) !==
+        publishedWork
+    ) {
+        throw new Error(
+            'The published work branch changed during approval. Reconcile its tip before retrying.',
+        );
+    }
+    if (linked !== undefined) {
+        await requirePreservingLinkedMainUpdate(cwd, signal, localMain, target, linked.environment);
+    }
+    await requireSafeRebaseFiles(checkout, signal, target, workTip, workEnvironment);
+    await requireCheckout(workTip);
+    try {
+        await git(
+            checkout,
+            signal,
+            [
+                '-c',
+                'core.useReplaceRefs=false',
+                '-c',
+                'rebase.updateRefs=false',
+                'rebase',
+                '--no-autostash',
+                '--no-fork-point',
+                '--rebase-merges',
+                target,
+            ],
+            'allow-stderr',
+            workEnvironment,
+        );
+    } catch (error) {
+        return {
+            branch: plan.branch,
+            mainCommit: null,
+            complete: false,
+            rebase: { plan, stage: 'rebase' },
+            error,
+        };
+    }
+    const rebased = await git(
+        checkout,
+        signal,
+        ['rev-parse', '--verify', 'HEAD'],
+        undefined,
+        workEnvironment,
+    );
+    await requireTarget();
+    await requireCheckout(rebased);
+    if (!(await isAncestor(cwd, signal, target, rebased, environment))) {
+        throw new Error(
+            'The rebased work tip does not contain the approved main commit. Inspect the work branch.',
+        );
+    }
+    if (publishedWork === undefined) {
+        if (
+            (await remoteBranchTip(cwd, signal, remote.read, workRef, remote.environment)) !==
+            undefined
+        ) {
+            throw new Error(
+                'The work branch was published during rebase. Reconcile its tip before merging.',
+            );
+        }
+        return { tip: rebased, remote };
+    }
+    // Publishing the work ref leaves main untouched. The reviewed rerun preflights its new tip.
+    try {
+        await git(
+            cwd,
+            signal,
+            [
+                ...safePush,
+                `--force-with-lease=${workRef}:${publishedWork}`,
+                remote.push,
+                `${rebased}:${workRef}`,
+            ],
+            'allow-stderr',
+            remote.environment,
+        );
+        if (
+            (await remoteBranchTip(cwd, signal, remote.read, workRef, remote.environment)) !==
+            rebased
+        ) {
+            throw new Error('The published work tip changed during the guarded push.');
+        }
+    } catch (error) {
+        return {
+            branch: plan.branch,
+            mainCommit: null,
+            complete: false,
+            rebase: { plan, stage: 'push' },
+            error,
+        };
+    }
+    return { branch: plan.branch, mainCommit: null, complete: false, reviewCommit: rebased };
+}
+
 export async function mergeWork(
     directory: string,
     signal: AbortSignal,
     selection?: WorkMergeSelection,
     environment?: Record<string, string>,
+    approveRebase?: WorkRebaseApproval,
 ): Promise<WorkMergeResult> {
     await requireWorkingTree(directory, signal, 'Merging work', environment);
     const cwd = await checkoutRoot(directory, signal, environment);
@@ -1305,18 +1613,12 @@ export async function mergeWork(
         throw new Error('Merging work requires a checked-out coderail work branch.');
     }
     const branch = workRef.slice('refs/heads/'.length);
-    const localWorkTip = await branchTip(cwd, signal, workRef, environment);
-    const workTip = cleanup ? selection.expectedTip : localWorkTip;
+    let localWorkTip = await branchTip(cwd, signal, workRef, environment);
+    let workTip = cleanup ? selection.expectedTip : localWorkTip;
     if (workTip === null) {
         throw new Error('Merging work requires at least one commit on the current work branch.');
     }
-    let linked:
-        | {
-              recovery: WorkMergeRecovery;
-              environment: Record<string, string>;
-              expectedPath?: string | null;
-          }
-        | undefined;
+    let linked: LinkedMerge | undefined;
     if (selection !== undefined) {
         if (currentRef !== mainBranchRef) {
             throw new Error('Merging linked work requires a checkout on local main.');
@@ -1385,9 +1687,19 @@ export async function mergeWork(
         environment,
     );
     // Read the same repository that will receive the main update and work branch deletion.
-    const source = pushUrls === fetchUrl ? 'origin' : pushUrls;
-    const remoteMain = await fetchMain(cwd, signal, source, environment);
-    const publishedWork = await remoteBranchTip(cwd, signal, source, workRef, environment);
+    let remote: WorkMergeRemote = {
+        read: pushUrls === fetchUrl ? 'origin' : pushUrls,
+        push: 'origin',
+        environment,
+    };
+    const remoteMain = await fetchMain(cwd, signal, remote.read, remote.environment);
+    const publishedWork = await remoteBranchTip(
+        cwd,
+        signal,
+        remote.read,
+        workRef,
+        remote.environment,
+    );
     if (publishedWork !== undefined && publishedWork !== workTip) {
         throw new Error(
             `The published work branch "${branch}" differs from the local branch. Reconcile their tips first.`,
@@ -1400,19 +1712,47 @@ export async function mergeWork(
             'The expected work tip is not integrated into origin/main. Check the published commit before retrying cleanup.',
         );
     }
-    if (!integrated && !(await isAncestor(cwd, signal, remoteMain, workTip, environment))) {
-        throw new Error(
-            'Origin main cannot fast-forward to the work tip. Integrate the current origin/main into the work branch first.',
-        );
+    const reason =
+        !integrated && !(await isAncestor(cwd, signal, remoteMain, workTip, environment))
+            ? 'Origin main cannot fast-forward to the work tip.'
+            : !(await isAncestor(
+                    cwd,
+                    signal,
+                    localMain,
+                    integrated ? remoteMain : workTip,
+                    environment,
+                ))
+              ? 'Local main contains commits outside the intended result.'
+              : undefined;
+    if (reason !== undefined) {
+        if (integrated || approveRebase === undefined) {
+            throw new Error(`${reason} Reconcile the main and work histories before retrying.`);
+        }
+        const rebase = await rebaseWork({
+            cwd,
+            signal,
+            environment,
+            linked,
+            workRef,
+            workTip,
+            localMain,
+            remoteMain,
+            publishedWork,
+            pushUrl: pushUrls,
+            approve: approveRebase,
+            reason,
+        });
+        if (!('tip' in rebase)) {
+            return rebase;
+        }
+        remote = rebase.remote;
+        workTip = rebase.tip;
+        localWorkTip = workTip;
+        if (linked !== undefined) {
+            linked.recovery.expectedTip = workTip;
+        }
     }
     const intendedMain = integrated ? remoteMain : workTip;
-    if (!(await isAncestor(cwd, signal, localMain, intendedMain, environment))) {
-        throw new Error(
-            'Local main contains commits outside the intended result. Reconcile local main first.',
-        );
-    }
-
-    const push = ['push', '--no-mirror', '--no-follow-tags', '--recurse-submodules=no'];
     if (linked !== undefined) {
         const selected = await validateManagedWorktree(
             cwd,
@@ -1444,15 +1784,15 @@ export async function mergeWork(
         await git(
             cwd,
             signal,
-            [...push, 'origin', `${workTip}:${mainBranchRef}`],
+            [...safePush, remote.push, `${workTip}:${mainBranchRef}`],
             'allow-stderr',
-            environment,
+            remote.environment,
         );
     }
 
     let mainCommit: string;
     try {
-        mainCommit = await fetchMain(cwd, signal, source, environment);
+        mainCommit = await fetchMain(cwd, signal, remote.read, remote.environment);
         if (!(await isAncestor(cwd, signal, workTip, mainCommit, environment))) {
             throw new Error('The current origin/main tip does not contain the work tip.');
         }
@@ -1511,7 +1851,10 @@ export async function mergeWork(
                 ? 'remove the remote and local work branches'
                 : 'remove the remote work branch and finish linked worktree cleanup';
         if (publishedWork === undefined) {
-            if ((await remoteBranchTip(cwd, signal, source, workRef, environment)) !== undefined) {
+            if (
+                (await remoteBranchTip(cwd, signal, remote.read, workRef, remote.environment)) !==
+                undefined
+            ) {
                 throw new Error('The work branch was published during finalization.');
             }
         } else {
@@ -1519,13 +1862,13 @@ export async function mergeWork(
                 cwd,
                 signal,
                 [
-                    ...push,
+                    ...safePush,
                     `--force-with-lease=${workRef}:${publishedWork}`,
-                    'origin',
+                    remote.push,
                     `:${workRef}`,
                 ],
                 'allow-stderr',
-                environment,
+                remote.environment,
             );
         }
         if (linked !== undefined) {

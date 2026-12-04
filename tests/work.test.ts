@@ -9,6 +9,7 @@ import {
     gitCheckoutEnvironment,
     mergeWork,
     startWork,
+    type WorkMergeResult,
 } from '../src/work.ts';
 import { fixtureGit as git } from './archive/fixtures.ts';
 
@@ -788,6 +789,234 @@ async function withMergeFixture(
 function tip(repo: string, ref: string): Promise<string> {
     return git(repo, 'for-each-ref', '--format=%(objectname)', ref);
 }
+
+async function commitOn(repo: string, parent: string, message: string): Promise<string> {
+    const tree = await git(repo, 'rev-parse', `${parent}^{tree}`);
+    return await git(repo, 'commit-tree', tree, '-p', parent, '-m', message);
+}
+
+Deno.test('mergeWork declines a rebase if local and remote main diverge or approval changes the target', async () => {
+    await withMergeFixture(async ({ checkout, origin, base, work }) => {
+        const remote = await commitOn(checkout, base, 'remote main advance');
+        const local = await commitOn(checkout, base, 'local main advance');
+        await git(checkout, 'push', 'origin', `${remote}:${mainRef}`);
+        await git(checkout, 'update-ref', mainRef, local, base);
+        const unexpected = () => {
+            throw new Error('Unexpected rebase approval');
+        };
+        const run = (approve: () => boolean) =>
+            mergeWork(checkout, signal, undefined, undefined, approve);
+        await expect(run(unexpected)).rejects.toThrow('Local main and origin/main have diverged');
+        await git(checkout, 'update-ref', mainRef, base, local);
+
+        await git(checkout, 'push', 'origin', `${remote}:${workRef}`);
+        await expect(run(unexpected)).rejects.toThrow('differs from the local branch');
+        await git(checkout, 'push', 'origin', `:${workRef}`);
+
+        const update = (repo: string, ref: string, commitId: string): boolean =>
+            new Deno.Command('git', { cwd: repo, args: ['update-ref', ref, commitId] }).outputSync()
+                .success;
+        await expect(run(() => update(checkout, mainRef, local))).rejects.toThrow(
+            'Main or the origin push destination changed',
+        );
+        await git(checkout, 'update-ref', mainRef, base, local);
+        const runGit = (...args: string[]): boolean =>
+            new Deno.Command('git', { cwd: checkout, args }).outputSync().success;
+        const other = join(checkout, '..', 'reserved-main');
+        await expect(run(() => runGit('worktree', 'add', other, 'main'))).rejects.toThrow(
+            'Local main is now checked out or reserved',
+        );
+        await git(checkout, 'worktree', 'remove', other);
+        await expect(run(() => runGit('switch', '--detach'))).rejects.toThrow(
+            'The work checkout or branch tip changed',
+        );
+        await git(checkout, 'switch', workBranch);
+        await expect(run(() => update(origin, workRef, remote))).rejects.toThrow(
+            'changed during approval',
+        );
+        expect(await tip(checkout, workRef)).toBe(work);
+        expect(await tip(origin, mainRef)).toBe(remote);
+        expect(await tip(origin, workRef)).toBe(remote);
+    });
+});
+
+Deno.test('mergeWork preserves ignored files that overlap a rebase and leaves other ignored files in place', async () => {
+    await withMergeFixture(async ({ checkout, origin, base, work }) => {
+        await git(checkout, 'config', 'user.name', 'Coderail Tests');
+        await git(checkout, 'config', 'user.email', 'coderail@example.test');
+        await git(checkout, 'switch', 'main');
+        const incoming = join(checkout, 'settings.txt');
+        await Deno.writeTextFile(incoming, 'incoming\n');
+        await git(checkout, 'add', 'settings.txt');
+        const main = await commit(checkout, 'add settings');
+        await git(checkout, 'push', 'origin', 'main');
+        await git(checkout, 'switch', workBranch);
+        await Deno.writeTextFile(join(checkout, '.git', 'info', 'exclude'), '*.txt\n');
+        await Deno.writeTextFile(incoming, 'ignored settings\n');
+        const unrelated = join(checkout, 'unrelated.txt');
+        await Deno.writeTextFile(unrelated, 'keep\n');
+        const run = () => mergeWork(checkout, signal, undefined, undefined, () => true);
+        await expect(run()).rejects.toThrow('could overwrite the ignored path "settings.txt"');
+        expect(await Deno.readTextFile(incoming)).toBe('ignored settings\n');
+        expect(await tip(checkout, workRef)).toBe(work);
+        expect(await tip(origin, mainRef)).toBe(main);
+        await Deno.remove(incoming);
+
+        expect(await run()).toMatchObject({ complete: true, branch: workBranch });
+        expect(await Deno.readTextFile(incoming)).toBe('incoming\n');
+        expect(await Deno.readTextFile(unrelated)).toBe('keep\n');
+        expect(await git(origin, 'merge-base', main, 'main')).toBe(main);
+        expect(await tip(origin, mainRef)).not.toBe(base);
+    });
+});
+
+Deno.test({
+    name: 'mergeWork preserves a rebase when publication races change either work ref',
+    ignore: Deno.build.os === 'windows',
+    async fn() {
+        for (const race of [
+            'published-lease',
+            'new-publication',
+            'after-receive',
+            'post-rewrite',
+        ]) {
+            await withMergeFixture(async ({ checkout, origin, base, work }) => {
+                await git(checkout, 'config', 'user.name', 'Coderail Tests');
+                await git(checkout, 'config', 'user.email', 'coderail@example.test');
+                const main = await commitOn(checkout, base, 'remote main advance');
+                await git(checkout, 'push', 'origin', `${main}:${mainRef}`);
+                if (race !== 'new-publication') {
+                    await git(checkout, 'push', 'origin', `HEAD:${workRef}`);
+                }
+                const afterReceive = race === 'after-receive';
+                const hooks = afterReceive
+                    ? join(origin, 'hooks')
+                    : join(checkout, '.git', 'hooks');
+                if (!afterReceive) {
+                    await git(checkout, 'config', 'core.hooksPath', hooks);
+                }
+                const resetWork = race === 'post-rewrite';
+                const hook = afterReceive
+                    ? 'post-receive'
+                    : resetWork
+                      ? 'post-rewrite'
+                      : 'pre-rebase';
+                const gitDir = resetWork ? join(checkout, '.git') : origin;
+                await Deno.writeTextFile(
+                    join(hooks, hook),
+                    `#!/bin/sh\ngit --git-dir="${gitDir}" update-ref "${workRef}" "${resetWork ? work : main}"\n`,
+                    { mode: 0o755 },
+                );
+                const run = () => mergeWork(checkout, signal, undefined, undefined, () => true);
+                if (race === 'new-publication') {
+                    await expect(run()).rejects.toThrow('work branch was published during rebase');
+                } else if (resetWork) {
+                    await expect(run()).rejects.toThrow(
+                        'The rebased work tip does not contain the approved main commit',
+                    );
+                } else {
+                    const result = await run();
+                    expect(result).toMatchObject({
+                        complete: false,
+                        mainCommit: null,
+                        rebase: { stage: 'push', plan: { publishedTip: work } },
+                    });
+                    expect('error' in result && String(result.error)).toContain(
+                        race === 'published-lease'
+                            ? 'stale info'
+                            : 'changed during the guarded push',
+                    );
+                }
+                const rebased = await tip(checkout, workRef);
+                if (resetWork) {
+                    expect(rebased).toBe(work);
+                } else {
+                    expect(rebased).not.toBe(work);
+                    expect(await git(checkout, 'merge-base', main, rebased)).toBe(main);
+                }
+                expect(await tip(checkout, mainRef)).toBe(base);
+                expect(await tip(origin, mainRef)).toBe(main);
+                expect(await tip(origin, workRef)).toBe(resetWork ? work : main);
+            });
+        }
+    },
+});
+
+Deno.test('mergeWork keeps the verified rebase destination if origin changes at publication', async () => {
+    for (const published of [false, true]) {
+        await withMergeFixture(async ({ root, checkout, origin, base, work }) => {
+            await git(checkout, 'config', 'user.name', 'Coderail Tests');
+            await git(checkout, 'config', 'user.email', 'coderail@example.test');
+            const verified = join(root, 'verified=origin');
+            await Deno.rename(origin, verified);
+            await git(checkout, 'remote', 'set-url', 'origin', verified);
+            const main = await commitOn(checkout, base, 'remote main advance');
+            await git(checkout, 'push', 'origin', `${main}:${mainRef}`);
+            const other = join(root, 'other');
+            await git(root, 'init', '--bare', '--initial-branch=main', other);
+            await git(checkout, 'push', other, `${main}:${mainRef}`);
+            if (published) {
+                await git(checkout, 'push', 'origin', `HEAD:${workRef}`);
+                await git(checkout, 'push', other, `HEAD:${workRef}`);
+            }
+
+            const alias = 'fixture:verified';
+            await git(checkout, 'remote', 'set-url', 'origin', alias);
+            await git(checkout, 'config', `url.${verified}.insteadOf`, alias);
+            await git(checkout, 'config', `url.${other}.insteadOf`, verified);
+            await git(checkout, 'config', `url.${other}.pushInsteadOf`, 'coderail-pinned:');
+            expect(await git(checkout, 'remote', 'get-url', '--push', 'origin')).toBe(verified);
+
+            const Command = Deno.Command;
+            let changes = 0;
+            let result: WorkMergeResult;
+            try {
+                Deno.Command = class extends Command {
+                    readonly publishing: boolean;
+
+                    constructor(...args: ConstructorParameters<typeof Command>) {
+                        super(...args);
+                        this.publishing = args[0] === 'git' && args[1]?.args?.[0] === 'push';
+                    }
+
+                    override async output(): Promise<Deno.CommandOutput> {
+                        if (this.publishing) {
+                            const changed = await new Command('git', {
+                                cwd: checkout,
+                                args: ['remote', 'set-url', 'origin', other],
+                            }).output();
+                            expect(changed.success).toBe(true);
+                            changes += 1;
+                        }
+                        return await super.output();
+                    }
+                };
+                result = await mergeWork(checkout, signal, undefined, undefined, () => true);
+            } finally {
+                Deno.Command = Command;
+            }
+
+            expect(changes).toBe(1);
+            expect(await git(checkout, 'remote', 'get-url', '--push', 'origin')).toBe(other);
+            expect(await tip(other, mainRef)).toBe(main);
+            expect(await tip(other, workRef)).toBe(published ? work : '');
+            if (published) {
+                const rebased = await tip(checkout, workRef);
+                expect(result).toMatchObject({ complete: false, reviewCommit: rebased });
+                expect(rebased).not.toBe(work);
+                expect(await tip(verified, workRef)).toBe(rebased);
+                expect(await tip(verified, mainRef)).toBe(main);
+            } else {
+                const integrated = await tip(checkout, mainRef);
+                expect(result).toMatchObject({ complete: true, mainCommit: integrated });
+                expect(integrated).not.toBe(main);
+                expect(await tip(verified, mainRef)).toBe(integrated);
+                expect(await tip(verified, workRef)).toBe('');
+                expect(await tip(checkout, workRef)).toBe('');
+            }
+        });
+    }
+});
 
 Deno.test('mergeWork publishes original commits and removes eligible work refs', async () => {
     for (const published of [false, true]) {

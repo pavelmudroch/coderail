@@ -10,4 +10,4 @@
 | [0010 Archive shared Coderail records from a managed worktree](../../tickets/closed/0010-archive-shared-coderail-records-from-a-managed-worktree.md) | 0008 |
 | [0011 Preserve pending main changes during linked worktree merges](../../tickets/closed/0011-preserve-pending-main-changes-during-linked-worktree-merges.md) | 0007 |
 | [0012 Merge managed sparse work from the project checkout](../../tickets/closed/0012-merge-managed-sparse-work-from-the-project-checkout.md) | 0008, 0011 |
-| [0013 Rebase Coderail work on main with approval](../../tickets/open/0013-rebase-coderail-work-on-main-with-approval.md) | 0012 |
+| [0013 Rebase Coderail work on main with approval](../../tickets/closed/0013-rebase-coderail-work-on-main-with-approval.md) | 0012 |

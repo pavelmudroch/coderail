@@ -9,10 +9,11 @@ import {
     gitCheckoutEnvironment,
     mergeWork,
     type WorkMergeSelection,
+    type WorkRebasePlan,
     workMergeSlugArgument,
 } from '@work';
 
-type MergeArguments = { help: boolean; slug?: string; expectedTip?: string };
+type MergeArguments = { help: boolean; slug?: string; expectedTip?: string; approve?: boolean };
 
 export class Merge implements Command<MergeArguments> {
     readonly requiresInit = false;
@@ -20,6 +21,7 @@ export class Merge implements Command<MergeArguments> {
     parseArguments(originalArgs: readonly string[]): ParsedArguments<MergeArguments> {
         const positional: string[] = [];
         let expectedTip: string | undefined;
+        let approve: boolean | undefined;
         for (const [index, argument] of originalArgs.entries()) {
             if (argument === '-h' || argument === '--help') {
                 return { args: { help: true }, rest: [] };
@@ -32,8 +34,17 @@ export class Merge implements Command<MergeArguments> {
                 expectedTip = argument.slice('--cleanup='.length);
                 continue;
             }
-            if (argument.startsWith('--help=')) {
-                Cli.raiseUsageError('Option "--help" does not take a value.', this);
+            if (argument === '--yes' || argument === '--no') {
+                const approval = argument === '--yes';
+                if (approve !== undefined && approve !== approval) {
+                    Cli.raiseUsageError('Options "--yes" and "--no" are mutually exclusive.', this);
+                }
+                approve = approval;
+                continue;
+            }
+            const option = /^(--help|--yes|--no)=/.exec(argument)?.[1];
+            if (option !== undefined) {
+                Cli.raiseUsageError(`Option "${option}" does not take a value.`, this);
             }
             if (argument.startsWith('-')) {
                 Cli.raiseUsageError(`Unknown option "${argument}".`, this);
@@ -58,6 +69,7 @@ export class Merge implements Command<MergeArguments> {
                 help: false,
                 ...(slug === undefined ? {} : { slug }),
                 ...(expectedTip === undefined ? {} : { expectedTip }),
+                ...(approve === undefined ? {} : { approve }),
             },
             rest: [],
         };
@@ -70,15 +82,18 @@ export class Merge implements Command<MergeArguments> {
     getUsage(): string {
         return [
             'Usage:',
-            '  cr work merge [--help] [<slug>]',
+            '  cr work merge [--help] [--yes | --no] [<slug>]',
             '  cr work merge --cleanup=<expected-work-tip> <slug>',
             '',
             '  From local main, merge a managed worktree and clean it up.',
             '  A project-local worktree can merge through its project checkout on local main.',
             '  For in-place work, run without a slug on the clean work branch.',
+            '  If the work branch needs changes from main, approve a rebase to continue.',
             '',
             'Options:',
             '  -h, --help           Show this help message and exit.',
+            '      --yes            Approve the rebase if one is needed.',
+            '      --no             Show the rebase plan and stop if a rebase is needed.',
             '      --cleanup        Retry linked cleanup using the original work commit ID.',
         ].join('\n');
     }
@@ -116,7 +131,9 @@ export class Merge implements Command<MergeArguments> {
                 }
             }
         }
-        const { slug, expectedTip } = parsedArguments.args;
+        const { slug, expectedTip, approve } = parsedArguments.args;
+        const interactive = () =>
+            !configuration.nonInteractive && !Log.nonInteractive && Deno.stdin.isTerminal();
         const { onMain, candidates, current } = await getWorkMergeContext(cwd, signal, environment);
         if (projectTarget !== undefined && !onMain) {
             throw new Error(
@@ -139,11 +156,7 @@ export class Merge implements Command<MergeArguments> {
                 [selection] = candidates;
             } else {
                 const choices = candidates.map(({ slug, path }) => `  ${slug}  ${path}`).join('\n');
-                if (
-                    configuration.nonInteractive ||
-                    Log.nonInteractive ||
-                    !Deno.stdin.isTerminal()
-                ) {
+                if (!interactive()) {
                     throw new Error(`Select a worktree with "cr work merge <slug>":\n${choices}`);
                 }
                 const name = prompt(
@@ -157,7 +170,45 @@ export class Merge implements Command<MergeArguments> {
         } else if (slug !== undefined && current === undefined) {
             throw new Error('Run "cr work merge <slug>" from the checkout on local main.');
         }
-        const result = await mergeWork(cwd, signal, selection, environment);
+        const result = await mergeWork(cwd, signal, selection, environment, (plan) => {
+            Log.output(
+                `Rebase ${plan.branch} onto ${plan.targetName} at ${plan.target} in "${plan.checkout}".`,
+            );
+            if (plan.publishedTip === undefined) {
+                Log.output('After rebasing, retry the fast-forward to origin/main.');
+            } else {
+                Log.output(
+                    `Update the published work branch using the verified lease ${rebaseLease(plan)}, then pause for review.`,
+                );
+            }
+            return (
+                approve ??
+                (interactive() && Log.confirm('Proceed with this rebase?', { default: false }))
+            );
+        });
+        if ('reviewCommit' in result) {
+            const argument =
+                selection === undefined ? '' : ` ${workMergeSlugArgument(selection.slug)}`;
+            Log.output(
+                `Updated origin/${result.branch} at ${result.reviewCommit}. Review the PR, then run cr work merge${argument} again.`,
+            );
+            return;
+        }
+        if ('rebase' in result) {
+            const { plan, stage } = result.rebase;
+            if (stage === 'push') {
+                throw new Error(
+                    `The rebased checkout "${plan.checkout}" was retained after the guarded push failed. Inspect origin/${plan.branch} before retrying. ${String(result.error)}`,
+                );
+            }
+            const published =
+                plan.publishedTip === undefined
+                    ? ''
+                    : ` After continuing, update origin/${plan.branch} using the verified lease ${rebaseLease(plan)} and review the PR before merging again.`;
+            throw new Error(
+                `Rebase stopped in "${plan.checkout}". ${String(result.error)}\nIf a rebase is in progress, resolve conflicts and run git rebase --continue, or run git rebase --abort.${published}`,
+            );
+        }
         if (!result.complete) {
             const status =
                 result.mainCommit === null
@@ -183,4 +234,8 @@ export class Merge implements Command<MergeArguments> {
             `Merged ${result.branch} into main at ${result.mainCommit} and cleaned up the ${cleanup}.`,
         );
     }
+}
+
+function rebaseLease(plan: WorkRebasePlan): string {
+    return `--force-with-lease=refs/heads/${plan.branch}:${plan.publishedTip}`;
 }

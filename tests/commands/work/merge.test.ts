@@ -37,6 +37,9 @@ Deno.test('work merge handles help and rejects unexpected arguments', async () =
         for (const [args, message] of [
             [['--help=true'], 'Option "--help" does not take a value.'],
             [['--bad'], 'Unknown option "--bad".'],
+            [['--yes=true'], 'Option "--yes" does not take a value.'],
+            [['--no=false'], 'Option "--no" does not take a value.'],
+            [['--yes', '--no'], 'mutually exclusive'],
             [['--', 'topic', 'other'], 'Unexpected arguments: other'],
             [['topic', 'other'], 'Unexpected arguments: other'],
             [['--cleanup=main', 'topic'], 'full commit ID'],
@@ -311,26 +314,204 @@ Deno.test('work merge from a managed source directory preserves pending shared m
         );
         expect(await git(origin, 'rev-parse', 'main')).toBe(base);
         expect(await git(path, 'rev-parse', 'HEAD')).toBe(tip);
-        await git(checkout, 'reset', '--hard', base);
+        const main = await git(checkout, 'rev-parse', 'main');
 
         await write(checkout, ticket, '# Staged ticket\n');
         await git(checkout, 'add', ticket);
         await write(checkout, ticket, '# Unstaged ticket\n');
-        await write(checkout, idea, '# Untracked idea\n');
+        const draft = '.coderail/plans/draft/IDEA.md';
+        await write(checkout, draft, '# Untracked idea\n');
         const status = await git(checkout, 'status', '--porcelain=v1', '-uall');
         const foreign = join(checkout, '..', 'foreign');
         await git(checkout, 'init', '--initial-branch=foreign', foreign);
-        const result = await mergeWithGitCheckout(source, foreign);
+        const result = await mergeWithGitCheckout(source, foreign, '--yes');
         expect(result).toMatchObject({ code: 0, stderr: '' });
-        expect(result.stdout).toContain(`Merged coderail/work/topic into main at ${tip}`);
+        expect(result.stdout).toContain(`Rebase coderail/work/topic onto local main at ${main}`);
+        const rebased = await git(origin, 'rev-parse', 'main');
+        expect(rebased).not.toBe(tip);
+        expect(result.stdout).toContain(`Merged coderail/work/topic into main at ${rebased}`);
+        expect(await git(origin, 'merge-base', main, rebased)).toBe(main);
         await expect(Deno.lstat(path)).rejects.toBeInstanceOf(Deno.errors.NotFound);
-        expect(await git(origin, 'rev-parse', 'main')).toBe(tip);
-        expect(await git(checkout, 'rev-parse', 'HEAD')).toBe(tip);
+        expect(await git(checkout, 'rev-parse', 'HEAD')).toBe(rebased);
         expect(await git(checkout, 'status', '--porcelain=v1', '-uall')).toBe(status);
         expect(await git(checkout, 'show', `:${ticket}`)).toBe('# Staged ticket');
         expect(await Deno.readTextFile(join(checkout, ticket))).toBe('# Unstaged ticket\n');
-        expect(await Deno.readTextFile(join(checkout, idea))).toBe('# Untracked idea\n');
+        expect(await Deno.readTextFile(join(checkout, idea))).toBe('# Committed idea\n');
+        expect(await Deno.readTextFile(join(checkout, draft))).toBe('# Untracked idea\n');
     });
+});
+
+Deno.test('work merge shows the plan and pauses after rewriting published linked work', async () => {
+    await withLinkedFixture(async (checkout, origin, _, start) => {
+        const { path, tip } = await start('topic', true);
+        const ref = 'refs/heads/coderail/work/topic';
+        await git(path, 'push', 'origin', `HEAD:${ref}`);
+        await git(path, 'branch', 'keep-original', tip);
+        await git(path, 'config', 'rebase.updateRefs', 'true');
+        await git(checkout, 'commit', '--no-gpg-sign', '--allow-empty', '-m', 'Advance main');
+        const main = await git(checkout, 'rev-parse', 'main');
+        await git(checkout, 'push', 'origin', 'main');
+
+        for (const flags of [[], ['--no']]) {
+            const stopped = await cli(checkout, 'merge', 'topic', ...flags);
+            expect(stopped.code).toBe(1);
+            expect(stopped.stdout).toContain(
+                `Rebase coderail/work/topic onto origin/main at ${main}`,
+            );
+            expect(stopped.stdout).toContain(`${ref}:${tip}`);
+            expect(stopped.stderr).toContain('rerun with --yes');
+            expect(await git(path, 'rev-parse', 'HEAD')).toBe(tip);
+            expect(await git(origin, 'rev-parse', ref)).toBe(tip);
+        }
+
+        const paused = await cli(checkout, 'merge', '--yes', 'topic');
+        expect(paused).toMatchObject({ code: 0, stderr: '' });
+        expect(paused.stdout).toContain('Review the PR, then run cr work merge topic again.');
+        expect(paused.stdout).not.toContain('Merged');
+        const rewritten = await git(path, 'rev-parse', 'HEAD');
+        expect(rewritten).not.toBe(tip);
+        expect(await git(origin, 'rev-parse', ref)).toBe(rewritten);
+        expect(await git(checkout, 'rev-parse', 'keep-original')).toBe(tip);
+        expect(await git(origin, 'rev-parse', 'main')).toBe(main);
+        expect(await git(checkout, 'rev-parse', 'main')).toBe(main);
+
+        const integrated = await cli(checkout, 'merge', '--no', 'topic');
+        expect(integrated).toMatchObject({ code: 0, stderr: '' });
+        expect(integrated.stdout).toContain(`Merged coderail/work/topic into main at ${rewritten}`);
+        expect(await git(origin, 'rev-parse', 'main')).toBe(rewritten);
+        expect(await git(origin, 'for-each-ref', '--format=%(refname)', ref)).toBe('');
+        await expect(Deno.lstat(path)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+    });
+});
+
+Deno.test('work merge asks before rebasing published in-place work and pauses after approval', async () => {
+    const originalConfirm = Log.confirm;
+    const originalTerminal = Deno.stdin.isTerminal;
+    try {
+        await withLinkedFixture(async (checkout, origin, _, _start) => {
+            const branch = 'coderail/work/in-place';
+            const ref = `refs/heads/${branch}`;
+            await git(checkout, 'switch', '-c', branch);
+            await git(checkout, 'commit', '--no-gpg-sign', '--allow-empty', '-m', 'Work');
+            const work = await git(checkout, 'rev-parse', 'HEAD');
+            await git(checkout, 'push', 'origin', `HEAD:${ref}`);
+            await git(checkout, 'switch', 'main');
+            await git(checkout, 'commit', '--no-gpg-sign', '--allow-empty', '-m', 'Remote advance');
+            const main = await git(checkout, 'rev-parse', 'main');
+            await git(checkout, 'push', 'origin', 'main');
+            await git(checkout, 'switch', branch);
+            Deno.stdin.isTerminal = () => true;
+            let prompts = 0;
+            Log.confirm = (message, options) => {
+                expect(message).toBe('Proceed with this rebase?');
+                expect(options?.default).toBe(false);
+                prompts += 1;
+                return prompts === 2;
+            };
+            const command = new Merge();
+            const run = () =>
+                command.run({
+                    context: { currentWorkingDirectory: checkout, installRoot: checkout },
+                    configuration: {
+                        logLevel: 'normal',
+                        noColor: true,
+                        nonInteractive: false,
+                        verify: { rules: [] },
+                    },
+                    parsedArguments: command.parseArguments([]),
+                    signal: new AbortController().signal,
+                });
+            using captured = captureOutput();
+            await expect(run()).rejects.toThrow('Rebase was not approved');
+            expect(await git(checkout, 'rev-parse', 'HEAD')).toBe(work);
+            expect(await git(origin, 'rev-parse', ref)).toBe(work);
+            await run();
+            expect(captured.stdout.join('')).toContain(
+                'Review the PR, then run cr work merge again.',
+            );
+            expect(await git(checkout, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe(branch);
+            const rebased = await git(checkout, 'rev-parse', 'HEAD');
+            expect(rebased).not.toBe(work);
+            expect(await git(origin, 'rev-parse', ref)).toBe(rebased);
+            expect(await git(origin, 'rev-parse', 'main')).toBe(main);
+            await run();
+            expect(prompts).toBe(2);
+            expect(await git(origin, 'rev-parse', 'main')).toBe(rebased);
+            expect(await git(checkout, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
+        });
+    } finally {
+        Log.confirm = originalConfirm;
+        Deno.stdin.isTerminal = originalTerminal;
+    }
+});
+
+Deno.test('work merge retains conflicts and shows the verified lease for published work', async () => {
+    await withLinkedFixture(async (checkout, origin, _, _start) => {
+        const branch = 'coderail/work/conflict';
+        const ref = `refs/heads/${branch}`;
+        await git(checkout, 'switch', '-c', branch);
+        await write(checkout, 'shared.txt', 'work\n');
+        await git(checkout, 'add', 'shared.txt');
+        await git(checkout, 'commit', '--no-gpg-sign', '-m', 'Work conflict');
+        const work = await git(checkout, 'rev-parse', 'HEAD');
+        await git(checkout, 'switch', 'main');
+        await write(checkout, 'shared.txt', 'main\n');
+        await git(checkout, 'add', 'shared.txt');
+        await git(checkout, 'commit', '--no-gpg-sign', '-m', 'Main conflict');
+        const main = await git(checkout, 'rev-parse', 'main');
+        await git(checkout, 'push', 'origin', 'main');
+        await git(checkout, 'switch', branch);
+        for (const published of [false, true]) {
+            if (published) {
+                await git(checkout, 'push', 'origin', `HEAD:${ref}`);
+            }
+            const stopped = await cli(checkout, 'merge', '--yes');
+            expect(stopped.code).toBe(1);
+            expect(stopped.stderr).toContain('git rebase --continue');
+            expect(stopped.stderr).toContain('git rebase --abort');
+            if (published) {
+                expect(stopped.stderr).toContain(`--force-with-lease=${ref}:${work}`);
+                expect(await git(origin, 'rev-parse', ref)).toBe(work);
+            } else {
+                expect(stopped.stderr).not.toContain('force-with-lease');
+                expect(await git(origin, 'for-each-ref', '--format=%(refname)', ref)).toBe('');
+            }
+            expect(await git(checkout, 'status', '--porcelain')).toContain('AA shared.txt');
+            expect(await git(origin, 'rev-parse', 'main')).toBe(main);
+            await git(checkout, 'rebase', '--abort');
+            expect(await git(checkout, 'rev-parse', 'HEAD')).toBe(work);
+        }
+    });
+});
+
+Deno.test({
+    name: 'work merge reports a rejected publication lease and retains the rebased worktree',
+    ignore: Deno.build.os === 'windows',
+    async fn() {
+        await withLinkedFixture(async (checkout, origin, _, start) => {
+            const { path, tip } = await start('topic', true);
+            const ref = 'refs/heads/coderail/work/topic';
+            await git(path, 'push', 'origin', `HEAD:${ref}`);
+            await git(checkout, 'commit', '--no-gpg-sign', '--allow-empty', '-m', 'Advance main');
+            const main = await git(checkout, 'rev-parse', 'main');
+            await git(checkout, 'push', 'origin', 'main');
+            const hooks = join(checkout, '.git', 'hooks');
+            await git(checkout, 'config', 'core.hooksPath', hooks);
+            await Deno.writeTextFile(
+                join(hooks, 'pre-rebase'),
+                `#!/bin/sh\ngit --git-dir="${origin}" update-ref "${ref}" "${main}"\n`,
+                { mode: 0o755 },
+            );
+            const stopped = await cli(checkout, 'merge', 'topic', '--yes');
+            expect(stopped.code).toBe(1);
+            expect(stopped.stderr).toContain('the guarded push failed');
+            expect(stopped.stderr).toContain('stale info');
+            expect(stopped.stdout).not.toContain('Review the PR');
+            expect(await git(origin, 'rev-parse', 'main')).toBe(main);
+            expect(await git(origin, 'rev-parse', ref)).toBe(main);
+            expect(await git(path, 'rev-parse', 'HEAD')).not.toBe(tip);
+        });
+    },
 });
 
 function mergeWithGitCheckout(
