@@ -1,11 +1,14 @@
 import { Fs } from '@fs';
 import { Log } from '@log';
 import { Md } from '@md';
+import { projectIgnoreLines } from '@project';
 import { expect } from '@std/expect';
-import { join } from '@std/path';
+import { fromFileUrl, join } from '@std/path';
+import type { Ticket } from '@tickets';
 
 import { UsageError } from '../../../src/cli/usage-error.ts';
 import { Create } from '../../../src/commands/ticket/create.ts';
+import { crOutput, git, write } from '../archive/fixtures.ts';
 
 Deno.test('Ticket create requires initialization and supports help', () => {
     const command = new Create();
@@ -19,7 +22,7 @@ Deno.test('Ticket create requires initialization and supports help', () => {
 });
 
 async function withWorkspace(run: (cwd: string, tickets: string) => Promise<void>): Promise<void> {
-    const cwd = await Deno.makeTempDir();
+    const cwd = await Deno.realPath(await Deno.makeTempDir());
     try {
         await run(cwd, join(cwd, '.coderail', 'tickets'));
     } finally {
@@ -27,7 +30,11 @@ async function withWorkspace(run: (cwd: string, tickets: string) => Promise<void
     }
 }
 
-async function create(cwd: string, args: string[]): Promise<unknown[][]> {
+async function create(
+    cwd: string,
+    args: string[],
+    signal = new AbortController().signal,
+): Promise<unknown[][]> {
     const command = new Create();
     const originalOutput = Log.output;
     const output: unknown[][] = [];
@@ -44,7 +51,7 @@ async function create(cwd: string, args: string[]): Promise<unknown[][]> {
                 verify: { rules: [] },
             },
             parsedArguments: command.parseArguments(args),
-            signal: new AbortController().signal,
+            signal,
         });
         return output;
     } finally {
@@ -107,9 +114,9 @@ Deno.test('Ticket create writes an open ticket and prints its ID, title, and pat
     });
 });
 
-Deno.test(
-    'Ticket create allocates IDs across statuses and preserves dependency tickets',
-    async () => {
+Deno.test({
+    name: 'Ticket create allocates IDs across statuses and preserves dependency tickets',
+    fn: async () => {
         await withWorkspace(async (cwd, tickets) => {
             await writeTicket(tickets, 'open', '0002-first.md');
             await writeTicket(tickets, 'active', '0005-second.md');
@@ -162,7 +169,7 @@ Deno.test(
             }
         });
     },
-);
+});
 
 Deno.test('Ticket create supports IDs beyond four digits and repeated titles', async () => {
     await withWorkspace(async (cwd, tickets) => {
@@ -206,9 +213,11 @@ Deno.test('Ticket create reports unreadable status directories and unsafe IDs', 
 Deno.test('Ticket create preserves an existing destination', async () => {
     await withWorkspace(async (cwd, tickets) => {
         const originalExists = Fs.exists;
-        Fs.exists = (path): Promise<boolean> => {
+        const lock = join(cwd, '.coderail', '.locks', 'tickets', 'allocation.lock');
+        Fs.exists = async (path): Promise<boolean> => {
             expect(path).toBe(join(tickets, 'open', '0001-new-ticket.md'));
-            return Promise.resolve(true);
+            expect(await originalExists(lock)).toBe(true);
+            return true;
         };
         try {
             await expectFailure(create(cwd, ['New ticket']), 'already exists.');
@@ -216,6 +225,28 @@ Deno.test('Ticket create preserves an existing destination', async () => {
             Fs.exists = originalExists;
         }
         expect(await Fs.exists(tickets)).toBe(false);
+        expect(await Fs.exists(lock)).toBe(false);
+        await create(cwd, ['New ticket']);
+        expect(await Fs.exists(join(tickets, 'open', '0001-new-ticket.md'))).toBe(true);
+    });
+});
+
+Deno.test('Ticket create honors cancellation without removing another operation’s lock', async () => {
+    await withWorkspace(async (cwd, tickets) => {
+        const directory = join(cwd, '.coderail', '.locks', 'tickets');
+        const lock = join(directory, 'allocation.lock');
+        await Fs.makeDirectory(directory);
+        const owner = await Fs.makeTempFile(lock);
+        const controller = new AbortController();
+        try {
+            const pending = create(cwd, ['New ticket'], controller.signal);
+            controller.abort(new Error('Canceled ticket creation'));
+            await expectFailure(pending, 'Canceled ticket creation');
+            expect(await Fs.exists(lock)).toBe(true);
+            expect(await Fs.exists(tickets)).toBe(false);
+        } finally {
+            await owner.remove();
+        }
     });
 });
 
@@ -305,5 +336,243 @@ Deno.test('Ticket create normalizes dependency filenames and paths', async () =>
             create(cwd, ['New ticket', '-d', 'invalid']),
             'Invalid ticket identifier',
         );
+    });
+});
+
+const decoder = new TextDecoder();
+const main = fromFileUrl(new URL('../../../src/main.ts', import.meta.url));
+
+async function commitWorkspace(cwd: string): Promise<void> {
+    await git(cwd, 'add', '--all');
+    await git(
+        cwd,
+        '-c',
+        'user.name=Coderail Tests',
+        '-c',
+        'user.email=coderail@example.test',
+        '-c',
+        'core.hooksPath=../no-hooks',
+        'commit',
+        '--no-gpg-sign',
+        '-m',
+        'Record ticket fixture',
+    );
+}
+
+async function runCli(cwd: string, ...args: string[]): Promise<string> {
+    const result = await crOutput(cwd, ...args);
+    if (!result.success) {
+        throw new Error(decoder.decode(result.stderr));
+    }
+    return decoder.decode(result.stdout);
+}
+
+async function initProject(root: string): Promise<string> {
+    const project = join(root, 'project');
+    await git(root, 'init', '--initial-branch=main', project);
+    await write(project, '.coderail/.gitignore', `${projectIgnoreLines.join('\n')}\n`);
+    await commitWorkspace(project);
+    return project;
+}
+
+async function sparseWorktree(project: string, name: string): Promise<string> {
+    await runCli(project, 'work', 'start', '--no', name);
+    return join(project, '.coderail', 'worktrees', name);
+}
+
+function createdTicket(result: Deno.CommandOutput): Ticket {
+    if (!result.success) {
+        throw new Error(decoder.decode(result.stderr));
+    }
+    return JSON.parse(decoder.decode(result.stdout))[0];
+}
+
+async function marker(path: string): Promise<string> {
+    const deadline = performance.now() + 10_000;
+    do {
+        try {
+            const value = await Deno.readTextFile(path);
+            if (value) {
+                return value;
+            }
+        } catch (error) {
+            if (!(error instanceof Deno.errors.NotFound)) {
+                throw error;
+            }
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    } while (performance.now() < deadline);
+    throw new Error(`Ticket create did not reach ${path}`);
+}
+
+Deno.test('Ticket create holds one allocation lock through publication in shared worktrees', async () => {
+    await withWorkspace(async (root) => {
+        const project = await initProject(root);
+        const first = await sparseWorktree(project, 'first');
+        const second = await sparseWorktree(project, 'second');
+        const legacy = join(`${project}.worktrees`, 'legacy');
+        await git(project, 'worktree', 'add', '-b', 'coderail/work/legacy', legacy, 'main');
+
+        const lockPath = (cwd: string): string =>
+            join(cwd, '.coderail', '.locks', 'tickets', 'allocation.lock');
+        const sharedLock = lockPath(project);
+        const legacyLock = lockPath(legacy);
+        const release = join(root, 'release');
+        const preload = join(root, 'coordinate-create.ts');
+        const markers = join(root, 'markers');
+        await Deno.mkdir(markers);
+        // Pause the first publisher just before its atomic rename and observe real lock contention.
+        await Deno.writeTextFile(
+            preload,
+            `const phase = Deno.env.get('CODERAIL_TEST_CREATE_PHASE');
+const marker = ${JSON.stringify(markers)} + '/' + phase;
+const rename = Deno.rename;
+const open = Deno.open;
+let announced = false;
+Deno.open = async (path, options) => {
+    try {
+        return await open(path, options);
+    } catch (error) {
+        if (!announced && String(path).endsWith('allocation.lock') && error instanceof Deno.errors.AlreadyExists) {
+            announced = true;
+            await Deno.writeTextFile(marker, String(path));
+        }
+        throw error;
+    }
+};
+Deno.rename = async (source, target) => {
+    if (!announced) {
+        announced = true;
+        await Deno.writeTextFile(marker, String(target));
+    }
+    if (phase === 'publishing') {
+        const deadline = performance.now() + 15_000;
+        while (true) {
+            try {
+                await Deno.stat(${JSON.stringify(release)});
+                break;
+            } catch (error) {
+                if (!(error instanceof Deno.errors.NotFound) || performance.now() >= deadline) {
+                    throw error;
+                }
+            }
+            await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+    }
+    await rename(source, target);
+};`,
+        );
+        const pending: Promise<Deno.CommandOutput>[] = [];
+        const start = (cwd: string, phase: string, title: string): Promise<Deno.CommandOutput> => {
+            const result = new Deno.Command(Deno.execPath(), {
+                cwd,
+                args: [
+                    'run',
+                    '-A',
+                    '--preload',
+                    preload,
+                    main,
+                    '--no-color',
+                    'ticket',
+                    'create',
+                    '--json',
+                    title,
+                ],
+                env: { CODERAIL_TEST_CREATE_PHASE: phase },
+            }).output();
+            pending.push(result);
+            return result;
+        };
+
+        await Fs.makeDirectory(join(legacy, '.coderail', '.locks', 'tickets'));
+        const isolated = await Fs.makeTempFile(legacyLock);
+        const publications: Promise<Deno.CommandOutput>[] = [];
+        try {
+            publications.push(start(first, 'publishing', 'First ticket'));
+            const destination = await marker(join(markers, 'publishing'));
+            expect(destination).toBe(
+                join(project, '.coderail', 'tickets', 'open', '0001-first-ticket.md'),
+            );
+            expect(await Fs.exists(destination)).toBe(false);
+            publications.push(start(second, 'second', 'Second ticket'));
+            publications.push(start(project, 'primary', 'Primary ticket'));
+            const legacyCreation = start(legacy, 'legacy', 'Legacy ticket');
+            expect(
+                await Promise.all(
+                    ['second', 'primary', 'legacy'].map((name) => marker(join(markers, name))),
+                ),
+            ).toEqual([sharedLock, sharedLock, legacyLock]);
+            expect(await Fs.exists(sharedLock)).toBe(true);
+            await isolated.remove();
+            const legacyTicket = createdTicket(await legacyCreation);
+            expect(legacyTicket).toMatchObject({
+                id: '0001',
+                path: join(legacy, '.coderail', 'tickets', 'open', '0001-legacy-ticket.md'),
+            });
+            expect(await Fs.exists(destination)).toBe(false);
+        } finally {
+            await Deno.writeTextFile(release, '');
+            await isolated.remove();
+            await Promise.allSettled(pending);
+        }
+
+        const created = (await Promise.all(publications)).map(createdTicket);
+        expect(created.map(({ id }) => id).sort()).toEqual(['0001', '0002', '0003']);
+        for (const { id, path, slug, title } of created) {
+            expect(path).toBe(join(project, '.coderail', 'tickets', 'open', `${id}-${slug}.md`));
+            const markdown = await Md.parse(await Fs.read(path, { text: true }));
+            await markdown.content.cancel();
+            expect(markdown.frontmatter).toMatchObject({ id, slug, title });
+        }
+        const dependencies = created.slice(0, 2).map(({ id }) => id);
+        const followup = createdTicket(
+            await crOutput(
+                second,
+                'ticket',
+                'create',
+                '--json',
+                ...dependencies.flatMap((id) => ['--depends-on', id]),
+                'Both sparse tickets',
+            ),
+        );
+        expect(followup).toMatchObject({ id: '0004', dependencies });
+        expect(await Fs.exists(sharedLock)).toBe(false);
+    });
+});
+
+Deno.test('Ticket create reuses the first ID after archive apply empties the shared store', async () => {
+    await withWorkspace(async (root) => {
+        const project = await initProject(root);
+        const sparse = await sparseWorktree(project, 'sparse');
+        for (const title of ['First archived ticket', 'Second archived ticket']) {
+            const { id } = createdTicket(
+                await crOutput(sparse, 'ticket', 'create', '--json', title),
+            );
+            await runCli(project, 'ticket', 'close', id);
+        }
+        await commitWorkspace(project);
+        const archive = JSON.parse(
+            await runCli(
+                project,
+                'archive',
+                'apply',
+                '--json',
+                '--yes',
+                'reuse',
+                'Free live ticket IDs',
+            ),
+        );
+        expect(archive).toMatchObject({
+            status: 'applied',
+            paths: [
+                '.coderail/tickets/closed/0001-first-archived-ticket.md',
+                '.coderail/tickets/closed/0002-second-archived-ticket.md',
+            ],
+        });
+        const { id, path } = createdTicket(
+            await crOutput(sparse, 'ticket', 'create', '--json', 'Fresh ticket'),
+        );
+        expect(id).toBe('0001');
+        expect(path).toBe(join(project, '.coderail', 'tickets', 'open', '0001-fresh-ticket.md'));
     });
 });

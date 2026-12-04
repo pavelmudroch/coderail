@@ -8,6 +8,8 @@ import { join } from '@std/path';
 import { resolveTicket, type Ticket } from '@tickets';
 import { Text } from '@utils';
 
+import { withOperationLock } from '../../tickets/with-ticket-lock.ts';
+
 import { formatTicketId } from './helpers/format-ticket-id.ts';
 import { formatText } from './helpers/format.ts';
 import { getLastTicketId } from './helpers/get-last-ticket-id.ts';
@@ -130,9 +132,11 @@ export class Create implements Command<CreateArguments> {
         const dependencies: string[] = [];
         const { currentWorkingDirectory, repositoryRoot } = context.context;
         const cwd = repositoryRoot ?? currentWorkingDirectory;
-        const ticketsDirectory = join(cwd, Path.CODERAIL_DIR, Path.TICKETS_DIR);
+        const metadata = join(cwd, Path.CODERAIL_DIR);
+        const ticketsDirectory = join(metadata, Path.TICKETS_DIR);
+        const lock = join(metadata, '.locks', Path.TICKETS_DIR, 'allocation.lock');
 
-        try {
+        const allocate = async (): Promise<Ticket> => {
             const nextId = ((await getLastTicketId(cwd)) ?? 0) + 1;
             if (!Number.isSafeInteger(nextId)) {
                 throw new Error('Cannot allocate a safe ticket ID.');
@@ -170,7 +174,16 @@ export class Create implements Command<CreateArguments> {
             const markdown = Md.create('', frontmatter);
             await Fs.makeDirectory(directory);
             await Fs.write(path, Md.toStream(markdown));
-            const result = await resolveTicket(cwd, id);
+            return resolveTicket(cwd, id);
+        };
+
+        try {
+            const result = await withOperationLock(
+                lock,
+                'ticket ID allocation',
+                context.signal,
+                allocate,
+            );
             if (context.parsedArguments.args.json) {
                 Log.output(JSON.stringify([result], null, 4));
                 return;

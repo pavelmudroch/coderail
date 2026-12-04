@@ -2,11 +2,12 @@
 id: "0014"
 slug: "serialize-ticket-id-allocation-across-shared-worktrees"
 title: "Serialize ticket ID allocation across shared worktrees"
-status: "open"
+status: "closed"
 created_at: "2026-12-03T20:39:59.387Z"
-updated_at: "2026-12-03T20:39:59.387Z"
+updated_at: "2026-12-04T05:46:03.914Z"
 dependencies:
   - "0008"
+reason: "done"
 ---
 
 # Serialize ticket ID allocation across shared worktrees
@@ -15,9 +16,9 @@ Give concurrent `cr ticket create` calls distinct numeric IDs when they write to
 
 ## Tasks
 
-1. [ ] Cover concurrent creation from managed sparse worktrees
-2. [ ] Serialize allocation and publication in the shared store
-3. [ ] Validate ID reuse after archive apply
+1. [x] Cover concurrent creation from managed sparse worktrees
+2. [x] Serialize allocation and publication in the shared store
+3. [x] Validate ID reuse after archive apply
 
 ## Task details
 
