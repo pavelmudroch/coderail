@@ -222,7 +222,7 @@ Deno.test('work start handles help, usage, and Git errors outside a working tree
             expect(result).toMatchObject({ code: 2, stdout: '' });
             expect(result.stderr).toContain(message);
             expect(result.stderr).toContain(
-                'cr work start [--no-worktree | --yes | --no] <work-name>',
+                'cr work start [--help] [--no-worktree | --yes | --no] <work-name>',
             );
         }
 
@@ -243,10 +243,13 @@ Deno.test('work start defaults to a linked checkout and handles scripted carry c
     try {
         const repo = join(root, 'repo');
         await git(root, 'init', '--initial-branch=main', repo);
+        await write(root, '.coderail/.gitignore', `${projectIgnoreLines.join('\n')}\n`);
+        const exclude = join(repo, '.git', 'info', 'exclude');
+        await Deno.writeTextFile(exclude, 'preserve-this-rule');
         await commit(repo, 'initial');
         const slug = 'some-work-title';
         const branch = `coderail/work/${slug}`;
-        const checkout = join(root, 'repo.worktrees', slug);
+        const checkout = join(repo, '.coderail', 'worktrees', slug);
         expect(await cli(repo, 'start', 'Some work TITLe!')).toEqual({
             code: 0,
             stdout: `Started work on ${branch}.\nCheckout: ${checkout}\n`,
@@ -254,6 +257,10 @@ Deno.test('work start defaults to a linked checkout and handles scripted carry c
         });
         expect(await git(checkout, 'branch', '--show-current')).toBe(branch);
         expect(await git(repo, 'branch', '--show-current')).toBe('main');
+        expect(await Deno.readTextFile(exclude)).toBe(
+            'preserve-this-rule\n/.coderail/worktrees/\n',
+        );
+        expect(await cli(repo, 'start', 'Some work TITLe!')).toMatchObject({ code: 1 });
 
         await write(repo, 'src/pending.txt', 'pending');
         const before = await snapshot(repo);
@@ -261,16 +268,16 @@ Deno.test('work start defaults to a linked checkout and handles scripted carry c
         expect(failure).toMatchObject({ code: 1, stdout: '' });
         expect(failure.stderr).toContain('Use --yes to carry them or --no');
         expect(await snapshot(repo)).toEqual(before);
-        await expect(Deno.stat(join(root, 'repo.worktrees', 'no-decision'))).rejects.toBeInstanceOf(
-            Deno.errors.NotFound,
-        );
+        await expect(
+            Deno.stat(join(repo, '.coderail', 'worktrees', 'no-decision')),
+        ).rejects.toBeInstanceOf(Deno.errors.NotFound);
 
         for (const [flag, carries] of [
             ['--no', false],
             ['--yes', true],
         ] as const) {
             const name = carries ? 'carry' : 'without';
-            const path = join(root, 'repo.worktrees', name);
+            const path = join(repo, '.coderail', 'worktrees', name);
             expect(await cli(repo, 'start', flag, name)).toMatchObject({
                 code: 0,
                 stderr: '',
@@ -281,6 +288,9 @@ Deno.test('work start defaults to a linked checkout and handles scripted carry c
             );
         }
         expect(await Deno.readTextFile(join(repo, 'src/pending.txt'))).toBe('pending');
+        expect(await Deno.readTextFile(exclude)).toBe(
+            'preserve-this-rule\n/.coderail/worktrees/\n',
+        );
     } finally {
         await Deno.remove(root, { recursive: true });
     }
@@ -331,11 +341,11 @@ Deno.test('work start prompts for the entire checkout only when it can ask and c
             const name = carries ? 'accepted' : 'declined';
             let prompted = 0;
             Log.confirm = (message) => {
-                expect(message).toContain('entire checkout');
+                expect(message).toContain('pending code changes');
                 prompted += 1;
                 return carries;
             };
-            const path = join(root, 'repo.worktrees', name);
+            const path = join(repo, '.coderail', 'worktrees', name);
             await run(name);
             expect(prompted).toBe(1);
             expect(captured.stdout.join('')).toContain(`Checkout: ${path}`);
@@ -350,37 +360,119 @@ Deno.test('work start prompts for the entire checkout only when it can ask and c
     }
 });
 
-Deno.test('work start carries ideas and discovers tickets in the linked checkout', async () => {
+Deno.test('work start shares tickets and ideas while keeping sparse code checkouts separate', async () => {
     const root = await Deno.realPath(await Deno.makeTempDir());
     try {
         const repo = join(root, 'repo');
         await git(root, 'init', '--initial-branch=main', repo);
-        await write(repo, '.coderail/.gitignore', projectIgnoreLines.join('\n') + '\n');
-        expect((await crOutput(repo, 'ticket', 'create', 'Committed ticket')).success).toBe(true);
+        await write(repo, '.coderail/.gitignore', `${projectIgnoreLines.join('\n')}\n`);
+        await write(repo, 'src/tracked.txt', 'tracked\n');
+        await write(repo, 'src/other/.coderail/code.txt', 'ordinary code\n');
+        const run = async (cwd: string, ...args: string[]): Promise<string> => {
+            const result = await crOutput(cwd, ...args);
+            expect(new TextDecoder().decode(result.stderr)).toBe('');
+            expect(result.code).toBe(0);
+            return new TextDecoder().decode(result.stdout);
+        };
+        await run(repo, 'ticket', 'create', 'Committed ticket');
         await git(repo, 'add', '--all');
         await commit(repo, 'initialize project');
-        expect((await crOutput(repo, 'idea', 'create', 'Carried idea')).success).toBe(true);
+        const metadata = await git(repo, 'rev-parse', 'HEAD:.coderail');
+        const old = join(root, 'repo.worktrees', 'old');
+        await git(repo, 'worktree', 'add', '-b', 'coderail/work/old', old, 'main');
+        await run(repo, 'idea', 'create', 'Shared idea');
+        await run(old, 'idea', 'create', 'Old idea');
 
-        const linked = await cli(repo, 'start', '--yes', 'New project work');
+        // Pending shared metadata alone must not trigger a carry prompt.
+        const linked = await cli(repo, 'start', 'New project work');
+        const path = join(repo, '.coderail', 'worktrees', 'new-project-work');
+        const nested = join(path, 'src');
         expect(linked).toMatchObject({ code: 0, stderr: '' });
-        const path = join(root, 'repo.worktrees', 'new-project-work');
         expect(linked.stdout).toContain(`Checkout: ${path}`);
-        const ideas = await crOutput(path, 'idea', '--json');
-        expect(ideas.success).toBe(true);
-        expect(new TextDecoder().decode(ideas.stdout)).toContain('Carried idea');
-        const status = await cli(path, '--json');
-        expect(JSON.parse(status.stdout).branch).toBe('coderail/work/new-project-work');
-        expect((await crOutput(path, 'ticket', 'create', 'Linked ticket')).success).toBe(true);
-        const localTickets = await crOutput(path, 'ticket', 'next', '--json');
-        const sourceTickets = await crOutput(repo, 'ticket', 'next', '--json');
-        const titles = (output: Deno.CommandOutput): string[] => {
-            expect(output.success).toBe(true);
-            return JSON.parse(new TextDecoder().decode(output.stdout)).map(
-                (ticket: { title: string }) => ticket.title,
-            );
-        };
-        expect(titles(localTickets)).toEqual(['Committed ticket', 'Linked ticket']);
-        expect(titles(sourceTickets)).toEqual(['Committed ticket']);
+        expect(await git(repo, 'worktree', 'list', '--porcelain')).toContain(`worktree ${path}`);
+        await expect(Deno.stat(join(path, '.coderail'))).rejects.toBeInstanceOf(
+            Deno.errors.NotFound,
+        );
+        expect(await Deno.readTextFile(join(nested, 'other', '.coderail', 'code.txt'))).toBe(
+            'ordinary code\n',
+        );
+        expect(await run(path, 'idea', '--json')).toContain('Shared idea');
+        expect(await run(old, 'idea', '--json')).toContain('Old idea');
+        expect(await run(old, 'idea', '--json')).not.toContain('Shared idea');
+        expect(await run(nested, 'idea', 'create', 'Linked idea')).toContain('Linked idea');
+        expect(await run(root, '--cwd', nested, 'idea', '--json')).toContain('Linked idea');
+        await run(root, '--cwd', nested, 'idea', 'create', 'Explicit cwd idea');
+        expect(await run(repo, 'idea', '--json')).toContain('Explicit cwd idea');
+        const callerRelativeIdea = '../../../plans/shared-idea/IDEA.md';
+        expect(await run(nested, 'idea', 'ready', callerRelativeIdea)).toContain('Shared idea');
+        expect(await run(path, 'idea', 'archive', 'shared-idea')).toContain('Shared idea');
+        expect(await run(path, 'idea', 'reopen', 'shared-idea')).toContain('Shared idea');
+        expect(
+            await run(path, 'idea', 'split', 'shared-idea', 'First child', 'Second child'),
+        ).toContain('First child');
+        expect(
+            await run(path, 'idea', 'create', '--parent', 'shared-idea', 'Third child'),
+        ).toContain('Third child');
+        expect(await run(repo, 'idea', '--json')).toContain('Third child');
+
+        expect(JSON.parse(await run(path, 'work', '--json')).branch).toBe(
+            'coderail/work/new-project-work',
+        );
+        await run(path, 'ticket', 'create', '--depends-on', '0001', 'Linked ticket');
+        await run(old, 'ticket', 'create', 'Legacy ticket');
+        const sharedTickets = await run(repo, 'ticket', '--json');
+        expect(sharedTickets).toContain('Linked ticket');
+        expect(sharedTickets).not.toContain('Legacy ticket');
+        expect(await run(nested, 'ticket', '--json')).toBe(sharedTickets);
+        expect(await run(root, '--cwd', nested, 'ticket', '--json')).toBe(sharedTickets);
+        const legacyTickets = await run(old, 'ticket', '--json');
+        expect(legacyTickets).toContain('Legacy ticket');
+        expect(legacyTickets).not.toContain('Linked ticket');
+        const plan = '.coderail/plans/shared-idea/TICKETS.md';
+        await write(
+            repo,
+            plan,
+            '[Committed ticket](../../tickets/open/0001-committed-ticket.md)\n',
+        );
+        expect(await run(repo, 'ticket', 'next', '--json')).not.toContain('Linked ticket');
+        await run(nested, 'ticket', 'activate', '0001');
+        expect(await Deno.readTextFile(join(repo, plan))).toContain(
+            '/active/0001-committed-ticket.md',
+        );
+        await run(path, 'ticket', 'close', '0001');
+        expect(await Deno.readTextFile(join(repo, plan))).toContain(
+            '/closed/0001-committed-ticket.md',
+        );
+        const ready = await run(repo, 'ticket', 'next', '--json');
+        expect(ready).toEqual(await run(root, '--cwd', nested, 'ticket', 'next', '--json'));
+        expect(ready).toContain('Linked ticket');
+        expect(await run(old, 'ticket', 'next', '--json')).toContain('Committed ticket');
+        expect(await run(old, 'ticket', 'next', '--json')).not.toContain('Linked ticket');
+        await run(path, 'ticket', 'reopen', '0001');
+        expect(await run(repo, 'ticket', 'next', '--json')).toContain('Committed ticket');
+        expect(await Deno.readTextFile(join(repo, plan))).toContain(
+            '/open/0001-committed-ticket.md',
+        );
+
+        await write(path, 'src/edited.txt', 'nested code edit');
+        expect(await git(path, 'status', '--porcelain=v1', '-uall')).toBe('?? src/edited.txt');
+        expect(await git(repo, 'status', '--porcelain=v1', '-uall')).not.toContain('worktrees');
+        await git(repo, 'add', '--all');
+        expect(await git(repo, 'diff', '--cached', '--name-only')).not.toContain('worktrees');
+        await git(path, 'add', '--all');
+        await commit(path, 'sparse code edit');
+        expect(await git(path, 'rev-parse', 'HEAD:.coderail')).toBe(metadata);
+        expect(await cli(nested, 'start', '--no', 'Second linked')).toMatchObject({
+            code: 0,
+            stdout: expect.stringContaining(join(repo, '.coderail', 'worktrees', 'second-linked')),
+        });
+        expect(await cli(old, 'start', '--no', 'Old linked')).toMatchObject({
+            code: 0,
+            stdout: expect.stringContaining(join(old, '.coderail', 'worktrees', 'old-linked')),
+        });
+        expect(
+            await run(join(old, '.coderail', 'worktrees', 'old-linked'), 'idea', '--json'),
+        ).toContain('Old idea');
     } finally {
         await Deno.remove(root, { recursive: true });
     }

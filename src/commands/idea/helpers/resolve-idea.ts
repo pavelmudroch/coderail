@@ -8,11 +8,15 @@ import { getIdeaTree, type IdeaTree, type IdeaTreeItem } from './get-idea-tree.t
  * A trailing /IDEA.md is stripped before matching.
  * Explicit paths never fall back to other matches. Ambiguous matches require an ID.
  */
-export async function resolveIdea(cwd: string, reference: string): Promise<IdeaTreeItem> {
+export async function resolveIdea(
+    root: string,
+    reference: string,
+    cwd = root,
+): Promise<IdeaTreeItem> {
     if (reference.endsWith('/IDEA.md')) {
         reference = reference.slice(0, -'/IDEA.md'.length);
     }
-    const tree = await getIdeaTree(cwd);
+    const tree = await getIdeaTree(root);
     const ideas: IdeaTreeItem[] = [];
     function collect(items: IdeaTree): void {
         for (const item of items) {

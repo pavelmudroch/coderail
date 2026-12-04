@@ -228,7 +228,7 @@ Deno.test('startWork links from local main using the primary checkout location',
         const before = await Deno.readFile(index);
 
         const branch = 'coderail/work/some-work-title';
-        const path = join(root, 'repo.worktrees', 'some-work-title');
+        const path = join(repo, '.coderail', 'worktrees', 'some-work-title');
         expect(
             await startWork(linked, 'Some work TITLe!', { mode: 'linked', carry: false }, signal),
         ).toEqual({ branch, path });
@@ -254,6 +254,75 @@ Deno.test('startWork links from local main using the primary checkout location',
     }
 });
 
+Deno.test('startWork falls back when a registered project path is no longer its checkout', async () => {
+    const root = await Deno.realPath(await Deno.makeTempDir());
+    try {
+        const primary = join(root, 'primary');
+        const registered = join(primary, 'registered');
+        const invoking = join(registered, 'invoking');
+        const reserved = join(registered, '.coderail', 'worktrees');
+        await git(root, 'init', '--initial-branch=main', primary);
+        const main = await commit(primary, 'initial');
+        await git(primary, 'worktree', 'add', '-b', 'registered', registered, 'main');
+        await git(primary, 'worktree', 'add', '-b', 'invoking', invoking, 'main');
+        await Deno.mkdir(join(registered, '.coderail'));
+        await Deno.rename(join(registered, '.git'), join(root, 'saved.gitfile'));
+        const linked = { mode: 'linked', carry: false, projectRoot: registered } as const;
+        expect(await git(registered, 'rev-parse', '--show-toplevel')).toBe(primary);
+        expect(await startWork(invoking, 'Wrong checkout root', linked, signal)).toEqual({
+            branch: 'coderail/work/wrong-checkout-root',
+            path: join(primary, '.coderail', 'worktrees', 'wrong-checkout-root'),
+        });
+
+        await git(registered, 'init', '--initial-branch=main');
+        await git(registered, 'fetch', primary, 'main');
+        await git(registered, 'reset', '--hard', 'FETCH_HEAD');
+        expect(await git(registered, 'rev-parse', 'HEAD')).toBe(main);
+        const exclude = join(registered, '.git', 'info', 'exclude');
+        const originalExclude = await Deno.readTextFile(exclude);
+        expect(await startWork(invoking, 'Wrong repository', linked, signal)).toEqual({
+            branch: 'coderail/work/wrong-repository',
+            path: join(primary, '.coderail', 'worktrees', 'wrong-repository'),
+        });
+        expect(await Deno.readTextFile(exclude)).toBe(originalExclude);
+        await expect(Deno.stat(reserved)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
+
+Deno.test('startWork uses the invoking checkout when a bare repository owns the registrations', async () => {
+    const root = await Deno.realPath(await Deno.makeTempDir());
+    try {
+        const seed = join(root, 'seed');
+        const bare = join(root, 'bare.git');
+        const invoking = join(root, 'invoking');
+        await git(root, 'init', '--initial-branch=main', seed);
+        await Deno.writeTextFile(join(seed, 'tracked.txt'), 'original\n');
+        await git(seed, 'add', 'tracked.txt');
+        const main = await commit(seed, 'initial');
+        await git(root, 'clone', '--bare', seed, bare);
+        await git(bare, 'worktree', 'add', '-b', 'invoking', invoking, 'main');
+        const branch = 'coderail/work/bare-owner';
+        const path = join(invoking, '.coderail', 'worktrees', 'bare-owner');
+        expect(
+            await startWork(invoking, 'Bare owner', { mode: 'linked', carry: false }, signal),
+        ).toEqual({
+            branch,
+            path,
+        });
+        expect(await git(invoking, 'status', '--porcelain=v1', '-uall')).toBe('');
+        expect(await git(path, 'rev-parse', 'HEAD')).toBe(main);
+        expect(await git(bare, 'worktree', 'list', '--porcelain')).toContain(`worktree ${path}`);
+        expect(await Deno.readTextFile(join(path, 'tracked.txt'))).toBe('original\n');
+        await expect(Deno.stat(join(bare, '.coderail'))).rejects.toBeInstanceOf(
+            Deno.errors.NotFound,
+        );
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
+
 Deno.test('startWork preserves staging and copies only changes pending in the source checkout', async () => {
     const root = await Deno.realPath(await Deno.makeTempDir());
     try {
@@ -263,6 +332,9 @@ Deno.test('startWork preserves staging and copies only changes pending in the so
         await Deno.writeTextFile(join(repo, 'staged-deletion'), 'remove\n');
         await Deno.writeTextFile(join(repo, 'unstaged-deletion'), 'remove\n');
         await Deno.writeTextFile(join(repo, '.gitignore'), 'ignored\n');
+        const sharedMetadata = join(repo, '.coderail', 'config');
+        await Deno.mkdir(dirname(sharedMetadata));
+        await Deno.writeTextFile(sharedMetadata, 'shared base\n');
         await git(repo, 'add', '--all');
         await commit(repo, 'initial');
         await git(repo, 'switch', '-c', 'another');
@@ -276,6 +348,9 @@ Deno.test('startWork preserves staging and copies only changes pending in the so
         await git(repo, 'add', 'partially-staged');
         await Deno.writeTextFile(version, 'unstaged\n');
         await Deno.remove(join(repo, 'unstaged-deletion'));
+        await Deno.writeTextFile(sharedMetadata, 'shared staged\n');
+        await git(repo, 'add', '.coderail/config');
+        await Deno.writeTextFile(sharedMetadata, 'shared unstaged\n');
         const idea = '.coderail/plans/carried-idea/IDEA.md';
         await Deno.mkdir(join(repo, dirname(idea)), { recursive: true });
         await Deno.writeTextFile(join(repo, idea), '# Carry me\n');
@@ -305,8 +380,19 @@ Deno.test('startWork preserves staging and copies only changes pending in the so
         expect(await git(path, 'rev-parse', 'HEAD')).toBe(base);
         expect(await git(path, 'show', ':partially-staged')).toBe('staged');
         expect(await Deno.readTextFile(join(path, 'partially-staged'))).toBe('unstaged\n');
-        expect(await git(path, 'status', '--porcelain=v1', '-uall')).toBe(status);
-        expect(await Deno.readTextFile(join(path, idea))).toBe('# Carry me\n');
+        expect(await git(path, 'status', '--porcelain=v1', '-uall')).toBe(
+            status
+                .split('\n')
+                .filter((line) => !line.includes('.coderail/'))
+                .join('\n'),
+        );
+        await expect(Deno.stat(join(path, '.coderail'))).rejects.toBeInstanceOf(
+            Deno.errors.NotFound,
+        );
+        expect(await Deno.readTextFile(join(repo, idea))).toBe('# Carry me\n');
+        expect(await git(path, 'show', ':.coderail/config')).toBe('shared base');
+        expect(await git(repo, 'show', ':.coderail/config')).toBe('shared staged');
+        expect(await Deno.readTextFile(sharedMetadata)).toBe('shared unstaged\n');
         expect(await Deno.readFile(join(path, 'binary file'))).toEqual(binary);
         expect(await Deno.readLink(join(path, 'binary link'))).toBe('binary file');
         for (const file of [
@@ -389,7 +475,7 @@ Deno.test('startWork reports untracked paths ignored by the destination and reta
         await git(repo, 'switch', 'other');
         await Deno.writeTextFile(join(repo, file), 'pending\n');
         const branch = 'coderail/work/ignored';
-        const path = join(root, 'repo.worktrees', 'ignored');
+        const path = join(repo, '.coderail', 'worktrees', 'ignored');
         const failure = await startWork(
             repo,
             'ignored',
@@ -457,7 +543,8 @@ Deno.test('startWork rejects missing main, existing branches, and occupied paths
         await expect(start()).rejects.toThrow('Branch "coderail/work/topic" already exists');
         expect(await git(repo, 'rev-parse', 'coderail/work/topic')).toBe(main);
         await git(repo, 'branch', '-D', 'coderail/work/topic');
-        const path = join(root, 'repo.worktrees', 'topic');
+        const path = join(repo, '.coderail', 'worktrees', 'topic');
+        await Deno.mkdir(join(repo, '.coderail'));
         const otherParent = join(root, 'user-owned');
         await Deno.mkdir(otherParent);
         const parent = dirname(path);
@@ -479,6 +566,42 @@ Deno.test('startWork rejects missing main, existing branches, and occupied paths
     }
 });
 
+Deno.test('startWork checks reserved worktree content before adding an exclusion', async () => {
+    const root = await Deno.realPath(await Deno.makeTempDir());
+    try {
+        await git(root, 'init', '--initial-branch=main');
+        await commit(root, 'initial');
+        const mode = { mode: 'linked', carry: false } as const;
+        const start = () => startWork(root, 'topic', mode, signal);
+        const parent = join(root, '.coderail', 'worktrees');
+        const owned = join(parent, 'owned');
+        const exclude = join(root, '.git', 'info', 'exclude');
+        const original = await Deno.readTextFile(exclude);
+        await Deno.mkdir(parent, { recursive: true });
+        await Deno.writeTextFile(owned, 'keep me');
+
+        await expect(start()).rejects.toThrow('tracked or unignored content');
+        expect(await Deno.readTextFile(exclude)).toBe(original);
+        expect(await Deno.readTextFile(owned)).toBe('keep me');
+        await git(root, 'add', '.coderail/worktrees/owned');
+        await expect(start()).rejects.toThrow('tracked or unignored content');
+
+        await git(root, 'branch', 'without-reserved-content');
+        await commit(root, 'tracked worktree content');
+        await git(root, 'switch', 'without-reserved-content');
+        await expect(start()).rejects.toThrow('tracked or unignored content');
+        expect(await Deno.readTextFile(exclude)).toBe(original);
+
+        await git(root, 'branch', '-f', 'main', 'HEAD');
+        await Deno.writeTextFile(join(root, '.gitignore'), '!/.coderail/worktrees/\n');
+        await expect(start()).rejects.toThrow('Git ignore rules must exclude');
+        await expect(Deno.stat(join(parent, 'topic'))).rejects.toBeInstanceOf(Deno.errors.NotFound);
+        expect(await git(root, 'for-each-ref', 'refs/heads/coderail')).toBe('');
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
+
 Deno.test('startWork reports retained worktrees and branches after creation or carry failures', async () => {
     const root = await Deno.realPath(await Deno.makeTempDir());
     try {
@@ -495,7 +618,7 @@ Deno.test('startWork reports retained worktrees and branches after creation or c
         await Deno.writeTextFile(file, 'pending\n');
 
         const branch = 'coderail/work/conflict';
-        const path = join(root, 'repo.worktrees', 'conflict');
+        const path = join(repo, '.coderail', 'worktrees', 'conflict');
         const conflict = await startWork(
             repo,
             'conflict',
@@ -515,7 +638,7 @@ Deno.test('startWork reports retained worktrees and branches after creation or c
         await Deno.chmod(hook, 0o755);
         await git(repo, 'config', 'core.hooksPath', hooks);
         const retainedBranch = 'coderail/work/hook-failure';
-        const retainedPath = join(root, 'repo.worktrees', 'hook-failure');
+        const retainedPath = join(repo, '.coderail', 'worktrees', 'hook-failure');
         const failure = await startWork(
             repo,
             'hook failure',
@@ -1530,7 +1653,7 @@ Deno.test({
 });
 
 Deno.test('a linked start reuses the primary checkout directory and asks about pending work', async () => {
-    await withLinkedMergeFixture(async ({ checkout, path }) => {
+    await withLinkedMergeFixture(async ({ checkout }) => {
         let prompted = false;
         const started = await startWork(
             checkout,
@@ -1545,7 +1668,7 @@ Deno.test('a linked start reuses the primary checkout directory and asks about p
             signal,
         );
         expect(prompted).toBe(false);
-        expect(started.path).toBe(join(dirname(path), 'no-prompt'));
+        expect(started.path).toBe(join(checkout, '.coderail', 'worktrees', 'no-prompt'));
         const pending = join(checkout, 'pending');
         await Deno.writeTextFile(pending, 'stay on main');
         const declined = await startWork(

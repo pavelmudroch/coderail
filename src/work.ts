@@ -13,7 +13,7 @@ export type WorkStatus = {
 
 export type WorkStartOptions =
     | { mode: 'in-place' }
-    | { mode: 'linked'; carry: boolean | (() => boolean) };
+    | { mode: 'linked'; carry: boolean | (() => boolean); projectRoot?: string };
 
 export type WorkStartResult = { branch: string; path: string };
 
@@ -44,6 +44,8 @@ export type WorkMergeResult =
 const workPrefix = 'coderail/work/';
 const mainBranchRef = 'refs/heads/main';
 const originMainRef = 'refs/remotes/origin/main';
+const worktreeDirectory = '.coderail/worktrees';
+const carryPathspec = ['--', '.', ':(top,exclude).coderail'];
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
 type WorktreeRegistration = {
@@ -189,8 +191,15 @@ function managedPath(primary: string, slug: string): string {
     return join(`${primary}.worktrees`, slug);
 }
 
-function managedPaths(primary: string, slug: string): string[] {
-    return [managedPath(primary, slug), join(primary, '.coderail', 'worktrees', slug)];
+function managedPaths(
+    primary: string,
+    registrations: WorktreeRegistration[],
+    slug: string,
+): string[] {
+    return [
+        managedPath(primary, slug),
+        ...registrations.map(({ path }) => join(path, worktreeDirectory, slug)),
+    ];
 }
 
 function managedWorktrees(
@@ -203,7 +212,7 @@ function managedWorktrees(
         return isWorkBranch(branch) &&
             slug !== '' &&
             Text.slugify(slug) === slug &&
-            managedPaths(primary, slug).includes(path) &&
+            managedPaths(primary, registrations, slug).includes(path) &&
             tip
             ? [{ path, slug, branch, tip }]
             : [];
@@ -358,7 +367,7 @@ export async function startWork(
     const cwd = await checkoutRoot(directory, signal);
     const branch = `${workPrefix}${slug}`;
     if (options.mode === 'linked') {
-        return await startLinkedWork(cwd, branch, slug, options.carry, signal);
+        return await startLinkedWork(cwd, branch, slug, options, signal);
     }
 
     const branchRef = await git(cwd, signal, ['symbolic-ref', '--quiet', 'HEAD'], 'allow-missing');
@@ -406,7 +415,7 @@ async function startLinkedWork(
     cwd: string,
     branch: string,
     slug: string,
-    carry: boolean | (() => boolean),
+    { carry, projectRoot }: Extract<WorkStartOptions, { mode: 'linked' }>,
     signal: AbortSignal,
 ): Promise<WorkStartResult> {
     const main = await git(
@@ -419,10 +428,6 @@ async function startLinkedWork(
         throw new Error('Starting linked work requires a committed local main branch.');
     }
     await requireNewWorkBranch(cwd, branch, signal);
-    const { primary } = await worktreeRegistrations(cwd, signal);
-    const path = managedPath(primary, slug);
-    const parent = dirname(path);
-
     const shouldCarry =
         typeof carry === 'boolean'
             ? carry
@@ -432,14 +437,14 @@ async function startLinkedWork(
                   '-z',
                   '--untracked-files=normal',
                   '--ignore-submodules=none',
+                  ...carryPathspec,
               ])) !== '' && carry();
     const pending = shouldCarry ? await readPendingWork(cwd, signal) : null;
     const environment = await gitCheckoutEnvironment(cwd, signal);
+    const project = await resolveStartProject(cwd, projectRoot, environment, signal);
+    const path = join(project, worktreeDirectory, slug);
 
-    await Deno.mkdir(parent, { recursive: true });
-    if (!(await Deno.lstat(parent)).isDirectory) {
-        throw new Error(`Worktree parent "${parent}" is not a directory.`);
-    }
+    await prepareWorktreeDirectory(project, main, environment, signal);
     // Reserve the destination since Git accepts an existing empty directory.
     await Deno.mkdir(path).catch((error: unknown) => {
         throw new Error(`Worktree destination "${path}" must be unoccupied and writable.`, {
@@ -451,10 +456,28 @@ async function startLinkedWork(
         await git(
             cwd,
             signal,
-            ['worktree', 'add', '--track', '-b', branch, '--', path, mainBranchRef],
+            [
+                'worktree',
+                'add',
+                '--no-checkout',
+                '--track',
+                '-b',
+                branch,
+                '--',
+                path,
+                mainBranchRef,
+            ],
             'allow-stderr',
             environment,
         );
+        await git(
+            path,
+            signal,
+            ['sparse-checkout', 'set', '--no-cone', '/*', '!/.coderail/'],
+            'allow-stderr',
+            environment,
+        );
+        await git(path, signal, ['checkout', branch], 'allow-stderr', environment);
         if (pending !== null) {
             await applyPendingWork(path, pending, environment, signal);
         }
@@ -466,6 +489,92 @@ async function startLinkedWork(
         );
     }
     return { branch, path };
+}
+
+async function resolveStartProject(
+    cwd: string,
+    projectRoot: string | undefined,
+    environment: Record<string, string>,
+    signal: AbortSignal,
+): Promise<string> {
+    const { primary, registrations } = await worktreeRegistrations(cwd, signal);
+    const commonDirArguments = ['rev-parse', '--path-format=absolute', '--git-common-dir'];
+    const commonDir = await git(cwd, signal, commonDirArguments, undefined, environment);
+    for (const candidate of [projectRoot, primary]) {
+        if (candidate === undefined) {
+            continue;
+        }
+        try {
+            const path = normalize(await Deno.realPath(candidate));
+            if (
+                registrations.some((registration) => registration.path === path) &&
+                (await checkoutRoot(path, signal, environment)) === path &&
+                (await git(path, signal, commonDirArguments, undefined, environment)) === commonDir
+            ) {
+                return path;
+            }
+        } catch {
+            // Stale registrations and bare repositories may have no working tree at this path.
+            signal.throwIfAborted();
+        }
+    }
+    return cwd;
+}
+
+async function prepareWorktreeDirectory(
+    project: string,
+    main: string,
+    environment: Record<string, string>,
+    signal: AbortSignal,
+): Promise<void> {
+    const parent = join(project, worktreeDirectory);
+    for (const directory of [dirname(parent), parent]) {
+        if ((await pathExists(directory)) && !(await Deno.lstat(directory)).isDirectory) {
+            throw new Error(`Worktree parent "${directory}" is not a directory.`);
+        }
+    }
+
+    const current = await git(
+        project,
+        signal,
+        ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', worktreeDirectory],
+        undefined,
+        environment,
+    );
+    const committed = await git(
+        project,
+        signal,
+        ['ls-tree', '-r', '--name-only', '-z', main, '--', worktreeDirectory],
+        undefined,
+        environment,
+    );
+    if (current !== '' || committed !== '') {
+        throw new Error(`Worktree directory "${parent}" contains tracked or unignored content.`);
+    }
+
+    const isIgnored = () =>
+        git(
+            project,
+            signal,
+            ['check-ignore', '--quiet', '--', `${worktreeDirectory}/`],
+            'allow-missing',
+            environment,
+        );
+    if ((await isIgnored()) === null) {
+        const exclude = await git(
+            project,
+            signal,
+            ['rev-parse', '--path-format=absolute', '--git-path', 'info/exclude'],
+            undefined,
+            environment,
+        );
+        await Deno.mkdir(dirname(exclude), { recursive: true });
+        await Deno.writeTextFile(exclude, `\n/${worktreeDirectory}/\n`, { append: true });
+        if ((await isIgnored()) === null) {
+            throw new Error(`Git ignore rules must exclude the worktree directory "${parent}".`);
+        }
+    }
+    await Deno.mkdir(parent, { recursive: true });
 }
 
 type UntrackedWorkFile = { path: string } & (
@@ -487,6 +596,7 @@ async function readPendingWork(cwd: string, signal: AbortSignal): Promise<Pendin
         '--no-renames',
         '--untracked-files=no',
         '--ignore-submodules=none',
+        ...carryPathspec,
     ]);
     const intentToAdd: string[] = [];
     for (const entry of status.split('\0')) {
@@ -519,13 +629,19 @@ async function readPendingWork(cwd: string, signal: AbortSignal): Promise<Pendin
     ];
     const patches: { bytes: Uint8Array; staged: boolean }[] = [];
     for (const staged of [true, false]) {
-        const args = staged ? [...diff, '--cached'] : diff;
+        const args = staged ? [...diff, '--cached', ...carryPathspec] : [...diff, ...carryPathspec];
         const bytes = await gitOutput(cwd, signal, args, 'allow-stderr');
         if (bytes.length > 0) {
             patches.push({ bytes, staged });
         }
     }
-    const paths = await git(cwd, signal, ['ls-files', '--others', '--exclude-standard', '-z']);
+    const paths = await git(cwd, signal, [
+        'ls-files',
+        '--others',
+        '--exclude-standard',
+        '-z',
+        ...carryPathspec,
+    ]);
     const untracked: UntrackedWorkFile[] = [];
     for (const path of paths.split('\0').filter(Boolean)) {
         signal.throwIfAborted();
@@ -830,7 +946,7 @@ async function validateManagedWorktree(
     allowRemoved: boolean,
 ): Promise<WorktreeRegistration | undefined> {
     const { primary, registrations } = await worktreeRegistrations(cwd, signal);
-    const paths = managedPaths(primary, recovery.slug);
+    const paths = managedPaths(primary, registrations, recovery.slug);
     const ref = `refs/heads/${workPrefix}${recovery.slug}`;
     const matches = registrations.filter(
         (entry) => entry.ref === ref && paths.includes(entry.path),
@@ -996,7 +1112,7 @@ export async function mergeWork(
         if (currentRef !== mainBranchRef) {
             throw new Error('Merging linked work requires a checkout on local main.');
         }
-        const [{ primary }, environment] = await Promise.all([
+        const [{ primary, registrations }, environment] = await Promise.all([
             worktreeRegistrations(cwd, signal),
             gitCheckoutEnvironment(cwd, signal),
         ]);
@@ -1006,7 +1122,7 @@ export async function mergeWork(
         if (
             cleanup
                 ? localWorkTip !== null && localWorkTip !== workTip
-                : !managedPaths(primary, selection.slug).includes(selection.path) ||
+                : !managedPaths(primary, registrations, selection.slug).includes(selection.path) ||
                   selection.tip !== workTip
         ) {
             throw new Error(

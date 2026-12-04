@@ -235,10 +235,16 @@ async function withLinkedFixture(
                 );
                 await git(path, 'sparse-checkout', 'set', '--no-cone', '/*', '!/.coderail/');
             } else {
-                expect(await cli(checkout, 'start', '--no', '--', slug)).toMatchObject({
-                    code: 0,
-                    stdout: `Started work on coderail/work/${slug}.\nCheckout: ${path}\n`,
-                });
+                await git(
+                    checkout,
+                    'worktree',
+                    'add',
+                    '--track',
+                    '-b',
+                    `coderail/work/${slug}`,
+                    path,
+                    'main',
+                );
             }
             await git(path, 'commit', '--no-gpg-sign', '--allow-empty', '-m', slug);
             const tip = await git(path, 'rev-parse', 'HEAD');

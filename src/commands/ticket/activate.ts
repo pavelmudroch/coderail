@@ -99,7 +99,8 @@ export class Activate implements Command<ActivateArguments> {
 
     async run(context: RunContext<ActivateArguments>): Promise<void> {
         const id = context.parsedArguments.args.ticketId;
-        const cwd = context.context.currentWorkingDirectory;
+        const { currentWorkingDirectory, repositoryRoot } = context.context;
+        const cwd = repositoryRoot ?? currentWorkingDirectory;
         try {
             const result = await withTicketLock(cwd, id, context.signal, async () => {
                 const ticket = await resolveTicket(cwd, id);

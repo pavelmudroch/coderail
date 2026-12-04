@@ -105,7 +105,8 @@ export class Ticket implements Command<TicketArguments> {
     }
 
     async run(context: RunContext<TicketArguments>): Promise<void> {
-        const tickets = await getTicketList();
+        const { currentWorkingDirectory, repositoryRoot } = context.context;
+        const tickets = await getTicketList(repositoryRoot ?? currentWorkingDirectory);
         if (context.parsedArguments.args.json) {
             Log.output(JSON.stringify(tickets, null, 4));
             return;
@@ -193,16 +194,8 @@ function printTicketTreeFloor(ticketTree: TicketTreeNode[], { prefix }: PrintOpt
 }
 
 function getStatus(node: TicketTreeNode): string {
-    if (node.ticket.status === 'open') {
-        return Log.color.red('open');
-    }
-
-    if (node.ticket.status === 'active') {
-        return Log.color.yellow('active');
-    }
-
     if (node.ticket.status !== 'closed') {
-        return Log.color.gray('unknown');
+        return node.ticket.status === 'open' ? Log.color.red('open') : Log.color.yellow('active');
     }
 
     const statusDetails: string[] = [];

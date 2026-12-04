@@ -125,20 +125,15 @@ export class Create implements Command<CreateArguments> {
         const title = context.parsedArguments.args.ideaTitle;
         const slug = Text.slugify(title);
         const parent = context.parsedArguments.args.parent;
+        const { currentWorkingDirectory, repositoryRoot } = context.context;
+        const root = repositoryRoot ?? currentWorkingDirectory;
         let ideaId = slug;
-        let parentDirectory = join(
-            context.context.currentWorkingDirectory,
-            Path.CODERAIL_DIR,
-            Path.PLANS_DIR,
-        );
+        let parentDirectory = join(root, Path.CODERAIL_DIR, Path.PLANS_DIR);
 
         try {
-            await ensurePlansDir(context.context.currentWorkingDirectory);
+            await ensurePlansDir(root);
             if (parent !== undefined) {
-                const parentIdea = await resolveIdea(
-                    context.context.currentWorkingDirectory,
-                    parent,
-                );
+                const parentIdea = await resolveIdea(root, parent, currentWorkingDirectory);
                 if (parentIdea.frontmatter.status !== IDEA_STATUS.SPLIT) {
                     throw new Error(`Parent idea "${parentIdea.id}" is not split.`);
                 }

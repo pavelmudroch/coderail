@@ -92,11 +92,15 @@ formatter, linter, type checker, and tests before starting implementation.
 
 See [project setup](docs/COMMANDS.md#start-a-project) for the commands.
 
-Run `cr work start "Some work TITLe!"` to create a linked checkout from
-committed local `main`. Enter the printed checkout before exploration and ticket
-creation. If work has already started, use the carry prompt or pass `--yes` to
-copy pending changes or `--no` to start fresh. Use `--no-worktree` to switch
-branches in a clean local `main` checkout.
+Run `cr work start "Some work TITLe!"` to create a sparse linked checkout at
+`.coderail/worktrees/some-work-title` from committed local `main`. Enter the
+printed checkout to work on code. Coderail shares ideas, tickets, and
+configuration with the project checkout. Use `--yes` to carry pending code
+changes or `--no` to start fresh. Use `--no-worktree` to switch branches in a
+clean local `main` checkout.
+
+With the project folder open in VS Code, enable `git.detectWorktrees` to see
+each linked checkout under Source Control Repositories.
 
 Use `cr work` to find the committed changes to review. It compares with cached
 `origin/main` or local `main`, regardless of upstream tracking. Pull requests

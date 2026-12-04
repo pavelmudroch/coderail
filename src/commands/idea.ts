@@ -108,8 +108,10 @@ export class Idea implements Command<IdeaArguments> {
 
     async run(context: RunContext<IdeaArguments>): Promise<void> {
         try {
-            await ensurePlansDir(context.context.currentWorkingDirectory);
-            const ideaTree = await getIdeaTree(context.context.currentWorkingDirectory);
+            const { currentWorkingDirectory, repositoryRoot } = context.context;
+            const root = repositoryRoot ?? currentWorkingDirectory;
+            await ensurePlansDir(root);
+            const ideaTree = await getIdeaTree(root);
 
             if (context.parsedArguments.args.json) {
                 Log.output(JSON.stringify(getIdeaArtifacts(ideaTree), null, 4));

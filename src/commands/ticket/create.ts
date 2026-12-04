@@ -128,7 +128,8 @@ export class Create implements Command<CreateArguments> {
         const slug = Text.slugify(title);
         const identifiers = context.parsedArguments.args.dependsOn;
         const dependencies: string[] = [];
-        const cwd = context.context.currentWorkingDirectory;
+        const { currentWorkingDirectory, repositoryRoot } = context.context;
+        const cwd = repositoryRoot ?? currentWorkingDirectory;
         const ticketsDirectory = join(cwd, Path.CODERAIL_DIR, Path.TICKETS_DIR);
 
         try {

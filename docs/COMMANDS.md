@@ -171,19 +171,35 @@ cr work
 ```
 
 The example creates `coderail/work/some-work-title` in
-`<repo>.worktrees/some-work-title` beside the primary checkout. Titles are
+`<project>/.coderail/worktrees/some-work-title` inside the project checkout.
+Without a Coderail project in the same Git repository, the directory is under
+the primary Git checkout. If a bare repository owns the worktree registrations,
+Coderail uses the invoking checkout when no project checkout is available. Titles are
 lowercased, accents and unsupported punctuation are stripped, and spaces
 and slashes become hyphens. Start rejects an empty slug, an existing branch,
-and an occupied destination.
+an occupied destination, and tracked or unignored content in the reserved
+worktree directory. New worktrees stay out of ordinary project Git status
+and staging, including before `cr init`.
 
-Enter the printed checkout before exploration and ticket creation. A fresh
-checkout sees the files committed at its starting point. If work has already
-started, Coderail asks whether to carry pending changes from the entire
-invoking checkout, including untracked ideas and staged and unstaged edits.
-Carry preserves which edits are staged. Ignored untracked files stay in the
-original checkout. Resolve merge conflicts and unstaged submodule changes
-before carrying. Use `--yes` to carry changes or `--no` to start fresh.
+Enter the printed checkout to edit code. Git checks out the base files except
+the root `.coderail/` directory. Commits still retain its tracked tree. Idea
+and ticket commands and project configuration use the nearest ancestor with
+a `.coderail/` directory. Existing full checkouts with their own `.coderail/`
+keep using that store. Commit and publish shared planning changes from the
+project checkout.
+
+When the invoking checkout has pending code changes, Coderail asks whether to
+carry them. Carry preserves staged, unstaged, and untracked changes outside
+the root `.coderail/` directory. Root metadata and ignored untracked files
+stay in the source checkout. Resolve merge conflicts and unstaged submodule
+changes before carrying. Use `--yes` to carry code changes or `--no` to start
+fresh.
 Provide one of these flags when changes exist and prompting is unavailable.
+
+With the project folder open in VS Code, enable `git.detectWorktrees` to see
+the linked checkouts as separate Source Control Repositories entries. Edit a
+file in a linked checkout to see the change under its own branch. Reload the
+window if you are checking discovery after changing the setting.
 
 If creation or carry fails after setup begins, inspect the reported checkout
 path and branch with `git worktree list` and `git status` in the retained

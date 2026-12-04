@@ -97,7 +97,12 @@ export class Archive implements Command<ArchiveArguments> {
     async run(context: RunContext<ArchiveArguments>): Promise<void> {
         const reference = context.parsedArguments.args.ideaReference;
         try {
-            const idea = await resolveIdea(context.context.currentWorkingDirectory, reference);
+            const { currentWorkingDirectory, repositoryRoot } = context.context;
+            const idea = await resolveIdea(
+                repositoryRoot ?? currentWorkingDirectory,
+                reference,
+                currentWorkingDirectory,
+            );
             if (idea.frontmatter.status !== IDEA_STATUS.READY) {
                 throw new Error(`Idea "${idea.id}" is not ready.`);
             }

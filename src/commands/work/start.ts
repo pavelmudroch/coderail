@@ -76,17 +76,20 @@ export class Start implements Command<StartArguments> {
             'Usage:',
             '  cr work start [--help] [--no-worktree | --yes | --no] <work-name>',
             '',
-            '  Create a new work branch, by default using a linked worktree, with optional',
-            '  carrying of pending changes.',
+            '  Create a new work branch in a project-local sparse worktree by default,',
+            '  with optional carrying of pending code changes.',
             '',
             'Options:',
             '  -h, --help           Show this help message and exit.',
             '      --no-worktree    Switch branches in a clean local main checkout.',
-            '      --yes            Carry pending changes into the linked worktree.',
+            '      --yes            Carry pending code changes into the linked worktree.',
             '      --no             Start without carrying pending changes.',
             '',
             'Arguments:',
             '  <work-name>          Title for the new work branch, quoted if it contains spaces.',
+            '',
+            '  cr work start "Some work TITLe!" creates coderail/work/some-work-title',
+            '  at <project>/.coderail/worktrees/some-work-title.',
         ].join('\n');
     }
 
@@ -107,13 +110,13 @@ export class Start implements Command<StartArguments> {
                     'The checkout has pending changes. Use --yes to carry them or --no to start without them.',
                 );
             }
-            return Log.confirm('Carry pending changes from the entire checkout?', {
+            return Log.confirm('Carry pending code changes from this checkout?', {
                 default: false,
             });
         };
         const options: WorkStartOptions = noWorktree
             ? { mode: 'in-place' }
-            : { mode: 'linked', carry: carry ?? confirm };
+            : { mode: 'linked', carry: carry ?? confirm, projectRoot: context.repositoryRoot };
         const result = await startWork(context.currentWorkingDirectory, workName, options, signal);
         Log.output(`Started work on ${result.branch}.`);
         Log.output(`Checkout: ${result.path}`);

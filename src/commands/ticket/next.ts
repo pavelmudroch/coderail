@@ -94,7 +94,8 @@ export class Next implements Command<NextArguments> {
     }
 
     async run(context: RunContext<NextArguments>): Promise<void> {
-        const cwd = context.context.currentWorkingDirectory;
+        const { currentWorkingDirectory, repositoryRoot } = context.context;
+        const cwd = repositoryRoot ?? currentWorkingDirectory;
         try {
             const tickets = await getReadyTickets(cwd, context.parsedArguments.args.limit);
             if (context.parsedArguments.args.json) {
