@@ -10,6 +10,7 @@ import {
     ticketReferences,
 } from '../tickets/inventory.ts';
 import { inspectMarkdownLinks } from '../tickets/plan-links.ts';
+import { gitCheckoutEnvironment } from '../work.ts';
 
 type ArchiveRecord = {
     kind: 'plan' | 'ticket';
@@ -31,21 +32,23 @@ export type ArchiveSelection = {
     eligible: ArchiveGroup[];
     deferred: (ArchiveGroup & { reasons: string[] })[];
 };
+export type ArchiveTarget = { root: string; environment?: Record<string, string> };
 
 type GitEntry = { mode: string; oid: string };
 
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 async function git(
-    cwd: string,
+    { root, environment }: ArchiveTarget,
     signal: AbortSignal,
     args: string[],
 ): Promise<Uint8Array<ArrayBuffer>> {
     signal.throwIfAborted();
     const result = await new Deno.Command('git', {
         args,
-        cwd,
-        env: { GIT_OPTIONAL_LOCKS: '0' },
+        cwd: root,
+        clearEnv: environment !== undefined,
+        env: { ...environment, GIT_OPTIONAL_LOCKS: '0' },
         signal,
         stdin: 'null',
     }).output();
@@ -53,6 +56,30 @@ async function git(
         throw new Error(`Git ${args[0]} failed: ${decoder.decode(result.stderr).trim()}`);
     }
     return result.stdout;
+}
+
+export async function resolveArchiveTarget(
+    projectRoot: string,
+    workingDirectory: string,
+    signal: AbortSignal,
+): Promise<{ target: ArchiveTarget; cwd: string }> {
+    const root = await Deno.realPath(projectRoot);
+    const cwd = await Deno.realPath(workingDirectory);
+    if (cwd === root) {
+        return { target: { root }, cwd };
+    }
+    const environment = await gitCheckoutEnvironment(cwd, signal);
+    const args = ['rev-parse', '--show-toplevel'];
+    const [projectCheckout, currentCheckout] = await Promise.all([
+        git({ root, environment }, signal, args),
+        git({ root: cwd, environment }, signal, args),
+    ]);
+    // Keep the caller's Git settings for operations within a single checkout.
+    const target =
+        decoder.decode(projectCheckout) === decoder.decode(currentCheckout)
+            ? { root }
+            : { root, environment };
+    return { target, cwd };
 }
 
 function gitEntries(output: Uint8Array, index: boolean): Map<string, GitEntry> {
@@ -204,12 +231,13 @@ function selectionGroups(
 }
 
 async function validateFiles(
-    root: string,
+    target: ArchiveTarget,
     paths: string[],
     source: Map<string, GitEntry>,
     index: Map<string, GitEntry>,
     signal: AbortSignal,
 ): Promise<void> {
+    const { root } = target;
     for (const path of paths) {
         signal.throwIfAborted();
         const committed = source.get(path);
@@ -238,7 +266,7 @@ async function validateFiles(
             throw new Error(`Archive source is not a regular file: "${path}".`);
         }
         const mode = info.mode === null ? committed.mode : info.mode & 0o100 ? '100755' : '100644';
-        const original = await git(root, signal, ['cat-file', 'blob', committed.oid]);
+        const original = await git(target, signal, ['cat-file', 'blob', committed.oid]);
         const current = await Deno.readFile(fullPath, { signal });
         if (
             mode !== committed.mode ||
@@ -253,8 +281,10 @@ async function validateFiles(
 export async function selectArchive(
     projectRoot: string,
     signal: AbortSignal,
+    environment?: Record<string, string>,
 ): Promise<ArchiveSelection> {
     const root = await Deno.realPath(projectRoot);
+    const target = { root, environment };
     const display = (path: string): string => relative(root, path).split(SEPARATOR).join('/');
     const coderail = join(root, Path.CODERAIL_DIR);
     const plansPath = join(coderail, Path.PLANS_DIR);
@@ -269,13 +299,13 @@ export async function selectArchive(
         }
     }
     const sourceCommit = decoder
-        .decode(await git(root, signal, ['rev-parse', '--verify', 'HEAD^{commit}']))
+        .decode(await git(target, signal, ['rev-parse', '--verify', 'HEAD^{commit}']))
         .trim();
     const [tree, inventory, treeOutput, indexOutput] = await Promise.all([
         directoryExists(plansPath).then((exists) => (exists ? getIdeaTree(root) : [])),
         readTicketInventory(root, signal),
-        git(root, signal, ['ls-tree', '-r', '-z', sourceCommit, '--', Path.CODERAIL_DIR]),
-        git(root, signal, ['ls-files', '--stage', '-z', '--', Path.CODERAIL_DIR]),
+        git(target, signal, ['ls-tree', '-r', '-z', sourceCommit, '--', Path.CODERAIL_DIR]),
+        git(target, signal, ['ls-files', '--stage', '-z', '--', Path.CODERAIL_DIR]),
     ]);
     if (inventory.findings.length > 0) {
         const findings = inventory.findings.map(
@@ -313,7 +343,7 @@ export async function selectArchive(
             // A selected directory includes artifacts removed from the working tree.
             owner.files.add(fullPath);
         } else if (basename(fullPath) === 'IDEA.md' && dirname(dirname(fullPath)) === plansPath) {
-            const original = await git(root, signal, ['cat-file', 'blob', entry.oid]);
+            const original = await git(target, signal, ['cat-file', 'blob', entry.oid]);
             const markdown = await Md.parse(
                 new Blob([original]).stream().pipeThrough(new TextDecoderStream()),
             );
@@ -405,7 +435,7 @@ export async function selectArchive(
     }
     const groups = selectionGroups([...plans.values(), ...tickets.values()], display);
     await validateFiles(
-        root,
+        target,
         groups.eligible.flatMap(({ paths }) => paths),
         source,
         index,

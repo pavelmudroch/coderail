@@ -88,6 +88,7 @@ Deno.test(
                 expect(captured.stdout.join('')).toContain('.coderail/plans/second/IDEA.md');
             }
             captured.stdout.length = 0;
+            await Deno.mkdir(join(root, 'ignored'));
             await preview.run({
                 context: {
                     ...context,

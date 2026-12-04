@@ -6,8 +6,14 @@ import {
     markdownLinkDestinations,
     planTicketDestination,
 } from '../tickets/plan-links.ts';
+import { getManagedProjectWorktree } from '../work.ts';
 import { ARCHIVE_REF, getArchiveTip } from './history.ts';
-import { type ArchiveSelection, selectArchive } from './selection.ts';
+import {
+    type ArchiveSelection,
+    type ArchiveTarget,
+    resolveArchiveTarget,
+    selectArchive,
+} from './selection.ts';
 
 type ApplyResult =
     | { status: 'empty' | 'declined'; sourceCommit: string }
@@ -29,7 +35,7 @@ const plansDirectory = `${Path.CODERAIL_DIR}/${Path.PLANS_DIR}`;
 const closedDirectory = `${Path.CODERAIL_DIR}/${Path.TICKETS_DIR}/closed`;
 
 async function git(
-    root: string,
+    { root, environment }: ArchiveTarget,
     signal: AbortSignal,
     args: string[],
     input?: Uint8Array<ArrayBuffer>,
@@ -38,7 +44,8 @@ async function git(
     const command = new Deno.Command('git', {
         cwd: root,
         args,
-        env: { GIT_OPTIONAL_LOCKS: '0', GIT_NO_REPLACE_OBJECTS: '1' },
+        clearEnv: environment !== undefined,
+        env: { ...environment, GIT_OPTIONAL_LOCKS: '0', GIT_NO_REPLACE_OBJECTS: '1' },
         signal,
         stdin: input === undefined ? 'null' : 'piped',
         stdout: 'piped',
@@ -61,7 +68,7 @@ async function git(
 }
 
 async function treeEntries(
-    root: string,
+    target: ArchiveTarget,
     commit: string,
     signal: AbortSignal,
     ...paths: string[]
@@ -69,7 +76,7 @@ async function treeEntries(
     const args =
         paths.length > 0 ? ['-r', '-z', commit, '--', ...paths] : ['--full-tree', '-z', commit];
     return decoder
-        .decode(await git(root, signal, ['ls-tree', ...args]))
+        .decode(await git(target, signal, ['ls-tree', ...args]))
         .split('\0')
         .filter(Boolean)
         .map((record) => {
@@ -87,11 +94,15 @@ function treeLine({ mode, type, oid, path }: TreeEntry): string {
     return `${mode} ${type} ${oid}\t${path}\0`;
 }
 
-async function writeTree(root: string, entries: TreeEntry[], signal: AbortSignal): Promise<string> {
+async function writeTree(
+    target: ArchiveTarget,
+    entries: TreeEntry[],
+    signal: AbortSignal,
+): Promise<string> {
     return decoder
         .decode(
             await git(
-                root,
+                target,
                 signal,
                 ['mktree', '-z'],
                 encoder.encode(entries.map(treeLine).join('')),
@@ -100,14 +111,20 @@ async function writeTree(root: string, entries: TreeEntry[], signal: AbortSignal
         .trim();
 }
 
-async function writeBlob(root: string, content: string, signal: AbortSignal): Promise<string> {
+async function writeBlob(
+    target: ArchiveTarget,
+    content: string,
+    signal: AbortSignal,
+): Promise<string> {
     return decoder
-        .decode(await git(root, signal, ['hash-object', '-w', '--stdin'], encoder.encode(content)))
+        .decode(
+            await git(target, signal, ['hash-object', '-w', '--stdin'], encoder.encode(content)),
+        )
         .trim();
 }
 
 async function commitTree(
-    root: string,
+    target: ArchiveTarget,
     tree: string,
     parent: string | undefined,
     message: string,
@@ -116,7 +133,7 @@ async function commitTree(
     const parents = parent === undefined ? [] : ['-p', parent];
     return decoder
         .decode(
-            await git(root, signal, [
+            await git(target, signal, [
                 'commit-tree',
                 '--no-gpg-sign',
                 tree,
@@ -134,9 +151,12 @@ function archivePath(path: string): string {
         : path.slice(Path.CODERAIL_DIR.length + 1);
 }
 
-async function ensureArchiveIsNotCheckedOut(root: string, signal: AbortSignal): Promise<void> {
+async function ensureArchiveIsNotCheckedOut(
+    target: ArchiveTarget,
+    signal: AbortSignal,
+): Promise<void> {
     const worktrees = decoder.decode(
-        await git(root, signal, ['worktree', 'list', '--porcelain', '-z']),
+        await git(target, signal, ['worktree', 'list', '--porcelain', '-z']),
     );
     if (worktrees.split('\0').includes(`branch ${ARCHIVE_REF}`)) {
         throw new Error(
@@ -163,16 +183,20 @@ function addBlob(tree: Tree, path: string, mode: string, oid: string): void {
     tree.entries.push({ mode, type: 'blob', oid, path: name });
 }
 
-async function writeBatchTree(root: string, tree: Tree, signal: AbortSignal): Promise<string> {
+async function writeBatchTree(
+    target: ArchiveTarget,
+    tree: Tree,
+    signal: AbortSignal,
+): Promise<string> {
     for (const [path, child] of tree.directories) {
         tree.entries.push({
             mode: '040000',
             type: 'tree',
-            oid: await writeBatchTree(root, child, signal),
+            oid: await writeBatchTree(target, child, signal),
             path,
         });
     }
-    return await writeTree(root, tree.entries, signal);
+    return await writeTree(target, tree.entries, signal);
 }
 
 function readme(
@@ -232,15 +256,15 @@ function remapMarkdown(
 }
 
 async function sourceBlob(
-    root: string,
+    target: ArchiveTarget,
     file: SourceFile,
     signal: AbortSignal,
 ): Promise<Uint8Array<ArrayBuffer>> {
-    return await git(root, signal, ['cat-file', 'blob', file.oid]);
+    return await git(target, signal, ['cat-file', 'blob', file.oid]);
 }
 
 async function recordBatch(
-    root: string,
+    target: ArchiveTarget,
     batchId: string,
     description: string,
     selection: ArchiveSelection,
@@ -251,13 +275,14 @@ async function recordBatch(
     batchTree: string;
     files: SourceFile[];
 }> {
-    const previous = await getArchiveTip(root, signal);
-    const entries = previous === undefined ? [] : await treeEntries(root, previous, signal);
+    const { root, environment } = target;
+    const previous = await getArchiveTip(root, signal, environment);
+    const entries = previous === undefined ? [] : await treeEntries(target, previous, signal);
     if (entries.some(({ path }) => path === batchId)) {
         throw new Error(`Archive batch "${batchId}" already exists.`);
     }
     const paths = selection.eligible.flatMap((group) => group.paths).sort();
-    const committed = await treeEntries(root, selection.sourceCommit, signal, Path.CODERAIL_DIR);
+    const committed = await treeEntries(target, selection.sourceCommit, signal, Path.CODERAIL_DIR);
     const byPath = new Map(committed.map((entry) => [entry.path, entry]));
     const files: SourceFile[] = paths.map((path) => {
         const file = byPath.get(path);
@@ -281,10 +306,10 @@ async function recordBatch(
     for (const file of files) {
         let oid = file.oid;
         if (/\.md$/i.test(file.path)) {
-            const original = decoder.decode(await sourceBlob(root, file, signal));
+            const original = decoder.decode(await sourceBlob(target, file, signal));
             const updated = remapMarkdown(root, file, original, destinations);
             if (updated !== original) {
-                oid = await writeBlob(root, updated, signal);
+                oid = await writeBlob(target, updated, signal);
             }
         }
         addBlob(batch, file.archivePath, file.mode, oid);
@@ -293,19 +318,19 @@ async function recordBatch(
         batch,
         'README.md',
         '100644',
-        await writeBlob(root, readme(batchId, description, selection, files), signal),
+        await writeBlob(target, readme(batchId, description, selection, files), signal),
     );
-    const batchTree = await writeBatchTree(root, batch, signal);
+    const batchTree = await writeBatchTree(target, batch, signal);
     const tree = await writeTree(
-        root,
+        target,
         [...entries, { mode: '040000', type: 'tree', oid: batchTree, path: batchId }],
         signal,
     );
-    const archiveCommit = await commitTree(root, tree, previous, `Archive ${batchId}`, signal);
-    await ensureArchiveIsNotCheckedOut(root, signal);
+    const archiveCommit = await commitTree(target, tree, previous, `Archive ${batchId}`, signal);
+    await ensureArchiveIsNotCheckedOut(target, signal);
     signal.throwIfAborted();
     // Avoid interrupting Git between publishing the ref and reporting success.
-    await git(root, new AbortController().signal, [
+    await git(target, new AbortController().signal, [
         'update-ref',
         '--no-deref',
         ARCHIVE_REF,
@@ -337,11 +362,11 @@ async function assertSourceMatches(
 }
 
 async function assertSourceIndexMatches(
-    root: string,
+    target: ArchiveTarget,
     file: SourceFile,
     signal: AbortSignal,
 ): Promise<void> {
-    const output = await git(root, signal, [
+    const output = await git(target, signal, [
         'ls-files',
         '--stage',
         '-z',
@@ -353,10 +378,14 @@ async function assertSourceIndexMatches(
     }
 }
 
-async function restoreSource(root: string, file: SourceFile, signal: AbortSignal): Promise<void> {
-    const path = join(root, file.path);
+async function restoreSource(
+    target: ArchiveTarget,
+    file: SourceFile,
+    signal: AbortSignal,
+): Promise<void> {
+    const path = join(target.root, file.path);
     const parent = dirname(path);
-    const content = await sourceBlob(root, file, signal);
+    const content = await sourceBlob(target, file, signal);
     if ((await Deno.realPath(parent)) !== parent) {
         throw new Error('The original source directory has changed.');
     }
@@ -365,13 +394,13 @@ async function restoreSource(root: string, file: SourceFile, signal: AbortSignal
 }
 
 async function removeRecordedBatch(
-    root: string,
+    target: ArchiveTarget,
     batchId: string,
     recorded: Awaited<ReturnType<typeof recordBatch>>,
     signal: AbortSignal,
 ): Promise<void> {
-    await ensureArchiveIsNotCheckedOut(root, signal);
-    const current = await getArchiveTip(root, signal);
+    await ensureArchiveIsNotCheckedOut(target, signal);
+    const current = await getArchiveTip(target.root, signal, target.environment);
     if (current === undefined) {
         return;
     }
@@ -380,10 +409,10 @@ async function removeRecordedBatch(
             recorded.previous === undefined
                 ? ['-d', ARCHIVE_REF, current]
                 : [ARCHIVE_REF, recorded.previous, current];
-        await git(root, signal, ['update-ref', '--no-deref', ...args]);
+        await git(target, signal, ['update-ref', '--no-deref', ...args]);
         return;
     }
-    const entries = await treeEntries(root, current, signal);
+    const entries = await treeEntries(target, current, signal);
     const batch = entries.find(({ path }) => path === batchId);
     if (batch === undefined) {
         return;
@@ -392,16 +421,16 @@ async function removeRecordedBatch(
         throw new Error(`Archive batch "${batchId}" changed after recording.`);
     }
     const tree = await writeTree(
-        root,
+        target,
         entries.filter((entry) => entry !== batch),
         signal,
     );
-    const commit = await commitTree(root, tree, current, `Roll back archive ${batchId}`, signal);
-    await git(root, signal, ['update-ref', '--no-deref', ARCHIVE_REF, commit, current]);
+    const commit = await commitTree(target, tree, current, `Roll back archive ${batchId}`, signal);
+    await git(target, signal, ['update-ref', '--no-deref', ARCHIVE_REF, commit, current]);
 }
 
 async function rollback(
-    root: string,
+    target: ArchiveTarget,
     deleted: SourceFile[],
     batchId: string,
     recorded: Awaited<ReturnType<typeof recordBatch>>,
@@ -411,7 +440,7 @@ async function rollback(
     const restored = [];
     for (const file of deleted) {
         try {
-            await restoreSource(root, file, signal);
+            await restoreSource(target, file, signal);
             restored.push(file);
         } catch (error) {
             failures.push(`${file.path}: ${String(error)}`);
@@ -419,7 +448,12 @@ async function rollback(
     }
     for (const file of restored) {
         try {
-            await assertSourceMatches(root, file, await sourceBlob(root, file, signal), signal);
+            await assertSourceMatches(
+                target.root,
+                file,
+                await sourceBlob(target, file, signal),
+                signal,
+            );
         } catch (error) {
             failures.push(`${file.path}: ${String(error)}`);
         }
@@ -428,7 +462,7 @@ async function rollback(
         return `Rollback incomplete. Archive batch retained for manual recovery. Source paths requiring attention:\n${failures.join('\n')}`;
     }
     try {
-        await removeRecordedBatch(root, batchId, recorded, signal);
+        await removeRecordedBatch(target, batchId, recorded, signal);
     } catch (error) {
         return `Source files restored. Could not remove the archive batch. Inspect the archive ref for manual recovery. ${String(error)}`;
     }
@@ -439,7 +473,7 @@ export async function applyArchive(
     projectRoot: string,
     name: string,
     description: string,
-    confirm: () => boolean | Promise<boolean>,
+    confirm: (targetCheckout: string) => boolean | Promise<boolean>,
     signal: AbortSignal,
     workingDirectory = projectRoot,
 ): Promise<ApplyResult> {
@@ -451,28 +485,28 @@ export async function applyArchive(
     if (description.trim() === '') {
         throw new Error('Archive batch description must not be empty.');
     }
-    const root = await Deno.realPath(projectRoot);
+    let target: ArchiveTarget;
     let selection: ArchiveSelection;
     try {
-        if ((await Deno.realPath(workingDirectory)) !== root) {
-            const [sourceCheckout, currentCheckout] = await Promise.all([
-                git(root, signal, ['rev-parse', '--show-toplevel']),
-                git(workingDirectory, signal, ['rev-parse', '--show-toplevel']),
-            ]);
-            if (decoder.decode(sourceCheckout) !== decoder.decode(currentCheckout)) {
-                throw new Error(
-                    'The current Git checkout does not contain the initialized Coderail project.',
-                );
-            }
+        const resolved = await resolveArchiveTarget(projectRoot, workingDirectory, signal);
+        target = resolved.target;
+        const { root, environment } = target;
+        if (
+            environment !== undefined &&
+            (await getManagedProjectWorktree(root, resolved.cwd, signal)) === undefined
+        ) {
+            throw new Error(
+                'The current Git checkout does not contain the initialized Coderail project.',
+            );
         }
-        selection = await selectArchive(root, signal);
+        selection = await selectArchive(root, signal, environment);
         if (selection.eligible.length === 0) {
             return { status: 'empty', sourceCommit: selection.sourceCommit };
         }
-        if (!(await confirm())) {
+        if (!(await confirm(root))) {
             return { status: 'declined', sourceCommit: selection.sourceCommit };
         }
-        const rechecked = await selectArchive(root, signal);
+        const rechecked = await selectArchive(root, signal, environment);
         if (
             selection.sourceCommit !== rechecked.sourceCommit ||
             JSON.stringify(selection.eligible) !== JSON.stringify(rechecked.eligible)
@@ -486,7 +520,7 @@ export async function applyArchive(
     const batchId = `${new Date().toISOString().slice(0, 10)}_${name}`;
     let recorded: Awaited<ReturnType<typeof recordBatch>>;
     try {
-        recorded = await recordBatch(root, batchId, description, selection, signal);
+        recorded = await recordBatch(target, batchId, description, selection, signal);
     } catch (error) {
         throw new Error(
             `Archive recording failed for "${batchId}" (source ${selection.sourceCommit}). ${String(error)}`,
@@ -494,19 +528,20 @@ export async function applyArchive(
         );
     }
 
+    const { root } = target;
     const deleted = [];
     let failingPath = '';
     try {
         for (const file of recorded.files) {
             failingPath = file.path;
-            await assertSourceIndexMatches(root, file, signal);
-            await assertSourceMatches(root, file, await sourceBlob(root, file, signal), signal);
+            await assertSourceIndexMatches(target, file, signal);
+            await assertSourceMatches(root, file, await sourceBlob(target, file, signal), signal);
             signal.throwIfAborted();
             await Deno.remove(join(root, file.path));
             deleted.push(file);
         }
     } catch (error) {
-        const recovery = await rollback(root, deleted, batchId, recorded);
+        const recovery = await rollback(target, deleted, batchId, recorded);
         throw new Error(
             `Archive source removal failed at "${failingPath}". ${String(error)}\n${recovery}\nBatch: ${batchId}\nSource commit: ${selection.sourceCommit}\nArchive commit: ${recorded.archiveCommit}`,
             { cause: error },

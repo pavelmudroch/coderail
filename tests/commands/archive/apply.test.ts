@@ -6,7 +6,7 @@ import { ARCHIVE_REF, readArchivedFile } from '../../../src/archive/history.ts';
 import { Apply } from '../../../src/commands/archive/apply.ts';
 import { fixtureGit } from '../../archive/fixtures.ts';
 import { captureOutput } from '../../log/helpers.ts';
-import { cli, write } from './fixtures.ts';
+import { cli, cliWithEnv, crOutput, write } from './fixtures.ts';
 
 Deno.test('archive apply parses approval, JSON, and positional arguments', () => {
     const apply = new Apply();
@@ -116,8 +116,9 @@ Deno.test(
             const nested = join(root, 'nested-checkout');
             await Deno.mkdir(nested);
             await fixtureGit(nested, 'init', '-q');
-            const wrongCheckout = await cli(
+            const wrongCheckout = await cliWithEnv(
                 nested,
+                { GIT_DIR: join(root, '.git'), GIT_WORK_TREE: root },
                 'apply',
                 '--yes',
                 'wrong-checkout',
@@ -125,6 +126,7 @@ Deno.test(
             );
             expect(wrongCheckout.code).toBe(1);
             expect(wrongCheckout.stderr).toContain('current Git checkout does not contain');
+            expect(wrongCheckout.stderr).not.toContain('Pause source edits');
 
             const command = new Apply();
             const currentWorkingDirectory = join(root, '.coderail');
@@ -151,6 +153,9 @@ Deno.test(
             };
             try {
                 await run(['test', 'Description']);
+                expect(captured.stderr.join('')).toContain(
+                    `Archive target checkout: "${await Deno.realPath(root)}"`,
+                );
                 expect(captured.stderr.join('')).toContain('eligible archive files? [y/N]');
                 expect(captured.stdout.join('')).toContain('Archive apply declined.');
                 await expect(
@@ -203,3 +208,153 @@ Deno.test(
         }
     },
 );
+
+Deno.test('archive preview and apply use shared records from a managed sparse worktree', async () => {
+    const temporary = await Deno.realPath(await Deno.makeTempDir());
+    const root = join(temporary, 'project');
+    const legacy = join(temporary, 'legacy');
+    const sparse = join(root, '.coderail', 'worktrees', 'archive-topic');
+    const subdirectory = join(sparse, 'src');
+    const legacyPath = '.coderail/plans/legacy/IDEA.md';
+    const primaryPath = '.coderail/plans/primary/IDEA.md';
+    const idea = '---\ntitle: "An idea"\nstatus: "archived"\n---\n';
+    try {
+        await Deno.mkdir(root);
+        await fixtureGit(root, 'init', '-q', '-b', 'main');
+        await fixtureGit(root, 'config', 'user.name', 'Archive Tests');
+        await fixtureGit(root, 'config', 'user.email', 'archive@example.test');
+        await write(root, '.coderail/.gitignore', `${projectIgnoreLines.join('\n')}\n`);
+        await write(root, 'src/main.txt', 'Initial source');
+        await write(root, legacyPath, idea);
+        await fixtureGit(root, 'add', '.');
+        await fixtureGit(root, 'commit', '--no-gpg-sign', '-qm', 'Initial fixture');
+        const legacyHead = await fixtureGit(root, 'rev-parse', 'HEAD');
+        await fixtureGit(root, 'worktree', 'add', '-b', 'legacy', legacy);
+        const start = await crOutput(root, 'work', 'start', '--no', 'Archive topic');
+        expect(start.code).toBe(0);
+        await expect(Deno.lstat(join(sparse, '.coderail'))).rejects.toBeInstanceOf(
+            Deno.errors.NotFound,
+        );
+
+        await fixtureGit(root, 'rm', legacyPath);
+        await write(root, primaryPath, idea);
+        await fixtureGit(root, 'add', primaryPath);
+        await fixtureGit(root, 'commit', '--no-gpg-sign', '-qm', 'Primary archive source');
+        const primaryHead = await fixtureGit(root, 'rev-parse', 'HEAD');
+        expect(await fixtureGit(sparse, 'rev-parse', 'HEAD')).toBe(legacyHead);
+        expect(primaryHead).not.toBe(legacyHead);
+        await write(sparse, 'src/main.txt', 'Staged sparse source');
+        await fixtureGit(sparse, 'add', 'src/main.txt');
+        const sparseIndex = await fixtureGit(sparse, 'ls-files', '--stage');
+        const gitDir = await fixtureGit(sparse, 'rev-parse', '--absolute-git-dir');
+        const inherited = {
+            GIT_DIR: gitDir,
+            GIT_WORK_TREE: sparse,
+            GIT_INDEX_FILE: join(gitDir, 'index'),
+        };
+        const cleanIndex = join(temporary, 'clean-primary-index');
+        await Deno.copyFile(join(root, '.git', 'index'), cleanIndex);
+
+        const sameCheckout = await cliWithEnv(
+            join(root, 'src'),
+            { GIT_INDEX_FILE: inherited.GIT_INDEX_FILE },
+            'preview',
+            '--json',
+        );
+        expect(sameCheckout.code).toBe(1);
+        expect(sameCheckout.stderr).toContain(`differs in the index: "${primaryPath}"`);
+
+        const inheritedCleanIndex = { ...inherited, GIT_INDEX_FILE: cleanIndex };
+
+        await write(root, primaryPath, `${idea}\nStaged primary record`);
+        await fixtureGit(root, 'add', primaryPath);
+        await write(root, primaryPath, idea);
+        const staged = await cliWithEnv(subdirectory, inheritedCleanIndex, 'preview', '--json');
+        expect(staged.code).toBe(1);
+        expect(staged.stderr).toContain(`differs in the index: "${primaryPath}"`);
+        const stagedApply = await cliWithEnv(
+            subdirectory,
+            inheritedCleanIndex,
+            'apply',
+            '--yes',
+            'staged',
+            'Description',
+        );
+        expect(stagedApply.code).toBe(1);
+        expect(stagedApply.stderr).toContain(`differs in the index: "${primaryPath}"`);
+        await fixtureGit(root, 'add', primaryPath);
+        await write(root, primaryPath, `${idea}\nModified primary record`);
+        const modified = await cliWithEnv(
+            subdirectory,
+            inherited,
+            'apply',
+            '--yes',
+            'modified',
+            'Description',
+        );
+        expect(modified.code).toBe(1);
+        expect(modified.stderr).toContain(`differs in the working tree: "${primaryPath}"`);
+        await write(root, primaryPath, idea);
+        expect(await fixtureGit(root, 'for-each-ref', ARCHIVE_REF)).toBe('');
+
+        const index = await Deno.readFile(join(root, '.git', 'index'));
+        const preview = await cliWithEnv(subdirectory, inherited, 'preview', '--json');
+        expect(preview.code).toBe(0);
+        expect(JSON.parse(preview.stdout)).toMatchObject({
+            sourceCommit: primaryHead,
+            eligible: [{ paths: [primaryPath] }],
+        });
+        const applied = await cliWithEnv(
+            subdirectory,
+            inherited,
+            'apply',
+            '--yes',
+            '--json',
+            'shared',
+            'Description',
+        );
+        expect(applied.code).toBe(0);
+        expect(applied.stderr).toContain(`Archive target checkout: "${root}"`);
+        const recorded = JSON.parse(applied.stdout);
+        expect(recorded).toMatchObject({
+            status: 'applied',
+            sourceCommit: primaryHead,
+            paths: [primaryPath],
+        });
+        expect(await fixtureGit(root, 'rev-parse', ARCHIVE_REF)).toBe(recorded.archiveCommit);
+        await expect(Deno.lstat(join(root, primaryPath))).rejects.toBeInstanceOf(
+            Deno.errors.NotFound,
+        );
+        expect(await Deno.readFile(join(root, '.git', 'index'))).toEqual(index);
+        expect(await fixtureGit(sparse, 'ls-files', '--stage')).toBe(sparseIndex);
+        expect(await Deno.readTextFile(join(sparse, 'src', 'main.txt'))).toBe(
+            'Staged sparse source',
+        );
+        expect(await Deno.readTextFile(join(legacy, legacyPath))).toBe(idea);
+
+        const history = await cli(subdirectory, 'list', '--json');
+        expect(history.code).toBe(0);
+        expect(JSON.parse(history.stdout)).toEqual([recorded.batchId]);
+
+        const ownArchive = await cli(
+            join(legacy, 'src'),
+            'apply',
+            '--yes',
+            '--json',
+            'own',
+            'Description',
+        );
+        expect(ownArchive.code).toBe(0);
+        expect(ownArchive.stderr).toContain(`Archive target checkout: "${legacy}"`);
+        expect(JSON.parse(ownArchive.stdout)).toMatchObject({
+            status: 'applied',
+            sourceCommit: legacyHead,
+            paths: [legacyPath],
+        });
+        await expect(Deno.lstat(join(legacy, legacyPath))).rejects.toBeInstanceOf(
+            Deno.errors.NotFound,
+        );
+    } finally {
+        await Deno.remove(temporary, { recursive: true });
+    }
+});

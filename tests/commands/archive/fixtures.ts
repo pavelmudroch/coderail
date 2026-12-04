@@ -13,11 +13,19 @@ export async function git(root: string, ...args: string[]): Promise<string> {
     return new TextDecoder().decode(result.stdout).trim();
 }
 
-export async function cli(
+export function cli(
     root: string,
     ...args: string[]
 ): Promise<{ code: number; stdout: string; stderr: string }> {
-    const result = await cliOutput(root, ...args);
+    return cliWithEnv(root, undefined, ...args);
+}
+
+export async function cliWithEnv(
+    root: string,
+    env: Record<string, string> | undefined,
+    ...args: string[]
+): Promise<{ code: number; stdout: string; stderr: string }> {
+    const result = await runCr(root, ['archive', ...args], env);
     const decoder = new TextDecoder();
     return {
         code: result.code,
@@ -31,9 +39,18 @@ export function cliOutput(root: string, ...args: string[]): Promise<Deno.Command
 }
 
 export function crOutput(root: string, ...args: string[]): Promise<Deno.CommandOutput> {
+    return runCr(root, args);
+}
+
+function runCr(
+    root: string,
+    args: string[],
+    env?: Record<string, string>,
+): Promise<Deno.CommandOutput> {
     return new Deno.Command(Deno.execPath(), {
         cwd: root,
         args: ['run', '-A', main, '--no-color', ...args],
+        env,
     }).output();
 }
 

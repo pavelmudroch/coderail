@@ -1,7 +1,7 @@
 import { expect } from '@std/expect';
 import { dirname, join } from '@std/path';
 
-import { selectArchive } from '../../src/archive/selection.ts';
+import { resolveArchiveTarget, selectArchive } from '../../src/archive/selection.ts';
 import { runRepairs } from '../../src/commands/doctor/repairs.ts';
 import { Tickets } from '../../src/commands/doctor/tickets.ts';
 import type { DoctorRepair } from '../../src/commands/doctor/types.ts';
@@ -72,6 +72,31 @@ async function assertReadOnly(root: string, run: () => Promise<void>): Promise<v
     expect(await git(root, 'status', '--short', '-uall')).toBe(status);
     expect(await git(root, 'diff', '--no-ext-diff')).toBe(diff);
 }
+
+Deno.test('archive selection clears Git checkout overrides only across checkouts', async () => {
+    await withProject(idea('archived', 'archived'), async (root) => {
+        const primary = await Deno.realPath(root);
+        const subdirectory = join(primary, '.coderail');
+        const nested = join(primary, 'nested');
+        await Deno.mkdir(nested);
+        await git(nested, 'init', '-q');
+        expect(await resolveArchiveTarget(primary, primary, signal)).toEqual({
+            target: { root: primary },
+            cwd: primary,
+        });
+        expect(await resolveArchiveTarget(primary, subdirectory, signal)).toEqual({
+            target: { root: primary },
+            cwd: subdirectory,
+        });
+        const { target, cwd } = await resolveArchiveTarget(primary, nested, signal);
+        expect(cwd).toBe(nested);
+        expect(target.root).toBe(primary);
+        expect(target.environment).toBeDefined();
+        expect(
+            (await selectArchive(target.root, signal, target.environment)).eligible,
+        ).toHaveLength(1);
+    });
+});
 
 Deno.test(
     'preview selects complete committed groups with legacy and recursive artifacts',

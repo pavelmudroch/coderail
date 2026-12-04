@@ -298,6 +298,9 @@ Apply rechecks eligibility and requests confirmation before recording and
 removing files. For non-interactive use, pass `--yes` after approval. Pause edits
 to source files, plans, and tickets while apply runs. The bundled `archive`
 skill can preview the selection and request approval in your agent session.
+From a managed sparse worktree, preview and apply use the shared project
+checkout's `HEAD`, index, and files. Apply shows the target checkout before
+asking for approval.
 
 Batch names use lowercase letters or digits separated by single hyphens. Supply
 a nonempty description as one argument. CodeRail prefixes the name with the UTC
@@ -305,7 +308,7 @@ date to form a batch ID such as `2026-11-25_doctor-cleanup`. Apply uses your Git
 identity to commit the batch to the local `coderail/archive-history` branch.
 Switch away from that branch in any worktree before applying. Apply then removes
 source files from the working tree, leaving the deletions unstaged for review
-and commit on your current branch. CodeRail attempts rollback if source removal
+and commit in the target checkout. CodeRail attempts rollback if source removal
 fails. New tickets can reuse IDs removed from the checkout, so use the batch ID
 and listing path to identify an archived ticket.
 

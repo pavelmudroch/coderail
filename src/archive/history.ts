@@ -21,13 +21,15 @@ type ArchivedTicket = { id: string; title: string; path: string };
 async function git(
     root: string,
     signal: AbortSignal,
-    ...args: string[]
+    args: string[],
+    environment?: Record<string, string>,
 ): Promise<Uint8Array<ArrayBuffer>> {
     signal.throwIfAborted();
     const result = await new Deno.Command('git', {
         cwd: root,
         args,
-        env: { GIT_OPTIONAL_LOCKS: '0', GIT_NO_REPLACE_OBJECTS: '1' },
+        clearEnv: environment !== undefined,
+        env: { ...environment, GIT_OPTIONAL_LOCKS: '0', GIT_NO_REPLACE_OBJECTS: '1' },
         signal,
         stdin: 'null',
     }).output();
@@ -41,13 +43,13 @@ async function git(
 export async function getArchiveTip(
     root: string,
     signal: AbortSignal,
+    environment?: Record<string, string>,
 ): Promise<string | undefined> {
     const output = await git(
         root,
         signal,
-        'for-each-ref',
-        '--format=%(objectname) %(refname)',
-        ARCHIVE_REF,
+        ['for-each-ref', '--format=%(objectname) %(refname)', ARCHIVE_REF],
+        environment,
     );
     for (const row of decoder.decode(output).trimEnd().split('\n')) {
         const [oid, ref] = row.split(' ');
@@ -64,15 +66,13 @@ export async function readArchiveTree(
     signal: AbortSignal,
     recursive = false,
 ): Promise<ArchiveTreeEntry[]> {
-    const output = await git(
-        root,
-        signal,
+    const output = await git(root, signal, [
         'ls-tree',
         '--full-tree',
         recursive ? '-rtz' : '-z',
         tree,
         '--',
-    );
+    ]);
     return decoder
         .decode(output)
         .split('\0')
@@ -120,7 +120,7 @@ function readBlob(
     oid: string,
     signal: AbortSignal,
 ): Promise<Uint8Array<ArrayBuffer>> {
-    return git(root, signal, 'cat-file', 'blob', oid);
+    return git(root, signal, ['cat-file', 'blob', oid]);
 }
 
 async function readFrontmatter(

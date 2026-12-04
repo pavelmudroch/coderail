@@ -155,7 +155,7 @@ async function checkoutRoot(
     return normalize(decoder.decode(root).slice(0, -1));
 }
 
-async function gitCheckoutEnvironment(
+export async function gitCheckoutEnvironment(
     cwd: string,
     signal: AbortSignal,
 ): Promise<Record<string, string>> {

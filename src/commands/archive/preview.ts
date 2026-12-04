@@ -1,7 +1,7 @@
 import type { Command, ParsedArguments, RunContext } from '@commands';
 import { Log } from '@log';
 
-import { selectArchive } from '../../archive/selection.ts';
+import { resolveArchiveTarget, selectArchive } from '../../archive/selection.ts';
 import { writeArchiveJson } from './helpers/output.ts';
 import { type ArchiveOptions, parseArchiveArguments } from './helpers/parse-arguments.ts';
 
@@ -35,7 +35,12 @@ export class Preview implements Command<ArchiveOptions> {
 
     async run({ context, parsedArguments, signal }: RunContext<ArchiveOptions>): Promise<void> {
         const { repositoryRoot, currentWorkingDirectory } = context;
-        const selection = await selectArchive(repositoryRoot ?? currentWorkingDirectory, signal);
+        const { target } = await resolveArchiveTarget(
+            repositoryRoot ?? currentWorkingDirectory,
+            currentWorkingDirectory,
+            signal,
+        );
+        const selection = await selectArchive(target.root, signal, target.environment);
         if (parsedArguments.args.json) {
             writeArchiveJson(selection);
             return;

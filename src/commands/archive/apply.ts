@@ -48,10 +48,11 @@ export class Apply implements Command<ArchiveOptions> {
         const { repositoryRoot, currentWorkingDirectory } = context;
         const { yes, json } = parsedArguments.args;
         const [name, description] = parsedArguments.rest as [string, string];
-        const confirm = (): boolean => {
+        const confirm = (targetCheckout: string): boolean => {
             writeSync(
                 Deno.stderr,
-                'Pause source edits and ticket or plan updates until archive apply finishes.\n',
+                `Archive target checkout: "${targetCheckout}".\n` +
+                    'Pause source edits and ticket or plan updates until archive apply finishes.\n',
             );
             if (yes) {
                 return true;

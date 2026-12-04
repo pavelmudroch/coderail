@@ -838,12 +838,13 @@ Deno.test(
 );
 
 Deno.test(
-    'apply can start below the project root but refuses independent nested checkouts',
+    'apply accepts project subdirectories and managed worktrees but rejects independent checkouts',
     async () => {
         await sourceFixture({ [first]: sourceBytes }, async (root) => {
             const subdirectory = join(root, '.coderail');
-            const nestedCheckout = join(subdirectory, 'nested-checkout');
-            await Deno.mkdir(nestedCheckout);
+            const worktrees = join(subdirectory, 'worktrees');
+            const nestedCheckout = join(worktrees, 'nested-checkout');
+            await Deno.mkdir(nestedCheckout, { recursive: true });
             await fixtureGit(nestedCheckout, 'init', '-q');
             await expect(
                 applyArchive(
@@ -855,6 +856,26 @@ Deno.test(
                     nestedCheckout,
                 ),
             ).rejects.toThrow('The current Git checkout does not contain');
+
+            const sparse = join(worktrees, 'archive');
+            const branch = 'coderail/work/archive';
+            await fixtureGit(root, 'worktree', 'add', '--no-checkout', '-b', branch, sparse, 'HEAD');
+            await fixtureGit(sparse, 'sparse-checkout', 'set', '--no-cone', '/*', '!/.coderail/');
+            await fixtureGit(sparse, 'checkout', branch);
+            const checkout = await Deno.realPath(root);
+            expect(
+                await applyArchive(
+                    root,
+                    'sparse',
+                    'Shared project',
+                    (target) => {
+                        expect(target).toBe(checkout);
+                        return false;
+                    },
+                    signal,
+                    sparse,
+                ),
+            ).toMatchObject({ status: 'declined' });
             expect(await read(root, first)).toBe(sourceBytes);
             expect(await getArchiveTip(root, signal)).toBeUndefined();
             expect(
