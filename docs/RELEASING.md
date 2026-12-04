@@ -138,7 +138,8 @@ Maintainer commands (`ship.ts`, `package.ts`, and `check-package.ts`) live direc
 After ship pushes `vX.Y.Z`, `.github/workflows/release.yml` resolves the pushed
 lightweight or annotated tag to its full commit and checks its version constant and
 versioned changelog section. It builds on six matching native runners using Deno 2.9.8:
-Linux x86_64/ARM64, macOS Intel/ARM64, and Windows x86_64/ARM64. Each runner checks the
+Linux x86_64/ARM64, macOS Intel/ARM64, and Windows x86_64/ARM64. Stable and canary
+builds use `macos-26-intel` for Intel and `macos-26` for ARM64. Each runner checks the
 real archive, executable version, flattened runtime resource lookup, first installation,
 and a subsequent upgrade using a disposable canary archive. Windows ARM64 uses the
 public-repository `windows-11-arm` runner; unavailable runners block publication rather
