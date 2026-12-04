@@ -174,8 +174,8 @@ The example creates `coderail/work/some-work-title` in
 `<project>/.coderail/worktrees/some-work-title` inside the project checkout.
 Without a Coderail project in the same Git repository, the directory is under
 the primary Git checkout. If a bare repository owns the worktree registrations,
-Coderail uses the invoking checkout when no project checkout is available. Titles are
-lowercased, accents and unsupported punctuation are stripped, and spaces
+Coderail uses the invoking checkout when no project checkout is available.
+Titles are lowercased, accents and unsupported punctuation are stripped, and spaces
 and slashes become hyphens. Start rejects an empty slug, an existing branch,
 an occupied destination, and tracked or unignored content in the reserved
 worktree directory. New worktrees stay out of ordinary project Git status
@@ -193,8 +193,7 @@ carry them. Carry preserves staged, unstaged, and untracked changes outside
 the root `.coderail/` directory. Root metadata and ignored untracked files
 stay in the source checkout. Resolve merge conflicts and unstaged submodule
 changes before carrying. Use `--yes` to carry code changes or `--no` to start
-fresh.
-Provide one of these flags when changes exist and prompting is unavailable.
+fresh. Provide one of these flags when changes exist and prompting is unavailable.
 
 With the project folder open in VS Code, enable `git.detectWorktrees` to see
 the linked checkouts as separate Source Control Repositories entries. Edit a
@@ -247,7 +246,8 @@ If cleanup removes the worktree containing your current directory, run
 worktree, run merge from the checkout holding local `main`.
 
 The command selects the only managed worktree automatically and asks for a slug
-when there are several. In scripts, specify the slug with `cr work merge some-work-title`.
+when there are several. In scripts, specify the slug, for example
+`cr work merge some-work-title`.
 The selected worktree must be clean. Compatible staged, unstaged, and untracked
 changes can stay in the local `main` checkout, including shared ticket and idea
 edits you can commit and publish separately. If a pending change would be
@@ -256,16 +256,15 @@ If Git index flags hide files from status, inspect and save any edits, then
 clear the reported flags before retrying.
 
 When a fast-forward is possible, the command publishes the original commits to
-`origin/main`, synchronizes
-local `main`, then removes the selected worktree and its work branches. Even
-after publication, pending or ignored files, an active Git operation, a lock,
-or a changed branch can block worktree removal. If the command confirms
+`origin/main`, synchronizes local `main`, then removes the selected worktree and
+its work branches. Pending or ignored files, an active Git operation, a lock,
+or a changed branch can block worktree removal after publication. If the command confirms
 publication but reports remaining steps, resolve the blocker and run the printed
 `cr work merge --cleanup=<expected-work-tip> <slug>` command from local
 `main`, or from a managed project-local worktree that still exists. That command
-verifies that the original work commit is on
-`origin/main` and guards branch deletion with that commit. It also works
-after the linked checkout has already been removed once you return to the project checkout.
+verifies that the work tip printed in the recovery command is on `origin/main`
+and guards branch deletion with that commit. Use the same command from the
+project checkout if the linked checkout has already been removed.
 
 For in-place work, run `cr work merge` from the clean work branch. Both
 workflows use Git authentication and work with or without a pull request.
@@ -276,9 +275,9 @@ operations must release local `main`. Origin must have one push destination.
 If work lacks commits from `main`, the command shows its rebase target and
 asks for approval. It chooses the newer of local `main` and `origin/main`
 when one contains the other. Reconcile their histories first if they have
-diverged. Use `--yes` to approve the rebase or `--no` to print the plan
-and stop. A non-interactive call without either flag also prints the plan
-and stops. A normal fast-forward needs no approval.
+diverged. Use `--yes` to approve the rebase. If a rebase is needed,
+`--no` prints the plan and exits with status 1. A non-interactive call without
+either flag does the same. A normal fast-forward needs no approval.
 
 The rebase runs in the selected work checkout. If it conflicts, resolve the
 conflicts there and use `git rebase --continue`, or use `git rebase --abort`.
@@ -393,11 +392,18 @@ cr verify -s -c
 cr verify --dry --changed
 ```
 
-`-c` or `--changed` selects files changed in Git. Files without applicable commands are
-reported as `skipped`. Matching commands run from the project root, and duplicate
-command results are reused. Rules can also declare `requires` paths; a rule is
-skipped when its required files are missing. Optional `[verify]` `pre` and `post`
-command arrays run once around matching work; place that section before rule entries.
+`-c` or `--changed` selects pending files from Git status. Files without
+applicable commands are reported as `skipped`. Matching commands run from the
+project root, and duplicate command results are reused. Rules can also declare
+`requires` paths. A rule is skipped when its required files are missing.
+Optional `[verify]` `pre` and `post` command arrays run once around matching
+work. Place that section before rule entries.
+
+In a managed project-local sparse worktree, `cr verify` reads the shared
+`.coderail/config`. It selects files, checks `requires` paths, and runs all
+verification commands using the linked checkout as the root. When invoked
+from the project checkout, recursive directory selection skips
+`.coderail/worktrees/`.
 
 By default, `cr verify` shows each command before it starts and streams its
 output line by line to stderr, including preparation and cleanup. Statuses are

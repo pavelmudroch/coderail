@@ -155,11 +155,14 @@ you build your own understanding of the implementation.
 
 Invoke `docs` to bring user documentation into line with the implemented behavior.
 Stage the final changes and invoke `commit` to create logically coherent commits
-from the staged diff.
+from the staged diff. For sparse worktrees, commit code in the worktree and
+commit and publish shared plans and tickets from the project checkout.
 
-After accepting linked work, run `cr work merge <slug>` from the checkout on
-local `main` to publish the commits and clean up the worktree. See the
-[merge requirements and recovery steps](docs/COMMANDS.md#review-work).
+After accepting linked work, run `cr work merge <slug>` from the project
+checkout on local `main` or from a managed project-local worktree. If
+`main` has advanced, Coderail can ask to rebase the work. After a published
+branch is rebased, review the updated PR before rerunning merge.
+[Merge requirements and recovery steps](docs/COMMANDS.md#review-work)
 
 When you're ready to clear completed work from the checkout, invoke `archive`
 to preview eligible plans and tickets and approve their removal. The records

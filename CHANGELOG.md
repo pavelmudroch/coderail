@@ -7,9 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `cr work merge` can rebase linked or in-place work onto the newer of local
+  and remote `main` when their histories allow it. Use `--yes` to approve the
+  rebase or `--no` to preview it. Rebasing published work updates its branch
+  with a Git lease and pauses for PR review.
+
 ### Changed
 
+- `cr work start` now creates sparse checkouts under `.coderail/worktrees/`.
+  Ideas, tickets, and configuration are shared with the project checkout.
+  Carrying pending changes copies edits outside root `.coderail/`.
+- Run `cr work merge` from a managed project-local worktree or from the project
+  checkout on local `main`. Legacy sibling worktrees still merge from local
+  `main`. Linked merges preserve compatible pending changes on local `main`.
+- `cr archive preview` and `apply` use the shared project checkout from a
+  sparse worktree. Apply reports the target checkout before confirmation.
 - Verbose diagnostics on stderr use the `debug:` prefix in place of `notice:`.
+
+### Fixed
+
+- `cr verify` reads shared project rules and checks files in the active sparse
+  checkout. Directory scans from the project checkout skip nested worktrees.
 
 ## [0.8.0] - 2026-12-02
 

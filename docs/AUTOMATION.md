@@ -4,10 +4,11 @@
 
 The ideal Coderail workflow moves through **design**, **implementation**, and
 **acceptance**. Ideas capture the user's intent, specifications set expectations,
-and tickets define the work that orchestration carries out. A work branch can
-hold the records and commits from all three phases, giving aggregate review a
-single comparison against the original branch. Git handles integration after
-the user accepts the work.
+and tickets define the work that orchestration carries out. A sparse worktree
+holds implementation commits on its work branch and shares planning records
+with the project checkout. Review the work branch against its base and review
+the shared records in the project checkout. Git handles integration after the
+user accepts the work.
 
 ## Complete workflow
 
@@ -22,7 +23,7 @@ the user accepts the work.
 | Implementation | Implement | Invoke orchestration. |
 | Acceptance | Review complete work | Review the work branch against its base. |
 | Acceptance | Publish | Push the work branch and create a pull request against `main`. |
-| Acceptance | Accept | Review the pull request, then run `cr work merge <slug>` from local `main` for linked work. |
+| Acceptance | Accept | Review the pull request, then run `cr work merge <slug>` for linked work. |
 
 ## 1. Initialize
 
@@ -42,17 +43,16 @@ and work name to decide how to proceed.
   option.
 - For a substantial change, run `cr work start "Some work TITLe!"`. This
   creates `coderail/work/some-work-title` from committed local `main` in
-  `<repo>.worktrees/some-work-title` beside the primary checkout. The new
-  work branch tracks local `main`. Move into the printed checkout before
-  exploration or ticket creation.
+  `<project>/.coderail/worktrees/some-work-title`. The new work branch tracks
+  local `main`. Work on code in the printed checkout. Idea and ticket
+  commands there use the shared project records.
 
-A fresh checkout sees committed files at its starting point. If planning
-already began, approve the carry prompt or use `--yes` to copy pending
-changes, including new ideas. Use `--no` to start fresh. When changes exist
-and prompting is unavailable, pass either flag. Use `--no-worktree` to start
-in place from clean local `main`. If setup or carry fails, inspect the path
-and branch in the error before resolving conflicts or retrying. See
-[work branches and review ranges](COMMANDS.md#review-work) for recovery steps.
+To carry pending changes outside root `.coderail/`, approve the carry prompt
+or use `--yes`. Use `--no` to start fresh. When changes exist and prompting
+is unavailable, pass either flag. Use `--no-worktree` to start in place from
+clean local `main`. If setup or carry fails, inspect the path and branch in
+the error before resolving conflicts or retrying.
+[Work branches and recovery steps](COMMANDS.md#review-work)
 
 ## 3. Design collaboratively
 
@@ -87,8 +87,10 @@ Multiple orchestration runs can take place on the same work branch.
    corrections reopen the ticket for another implementation attempt; independent
    follow-up work is recorded through the `ticket` skill.
 4. The orchestrator stages approved ticket changes and invokes the commit skill.
-   It serializes staging and commits that share a Git index and preserves
-   unrelated changes. Pushing remains under your control.
+   For sparse worktrees, it commits implementation changes in the worktree and
+   shared records in the project checkout. It serializes staging and commits
+   that share a Git index and preserves unrelated changes. Pushing remains
+   under your control.
 
 The orchestrator rechecks ticket availability as work progresses. It reports
 completed tickets, commits, remaining work, and blockers when it finishes or
@@ -123,11 +125,13 @@ pull request against `main`. This command preserves the configured upstream.
 git push origin HEAD
 ```
 
-After accepting the work, run `cr work merge <slug>` from the checkout on
-local `main` for linked work. For in-place work, run `cr work merge` from the
-clean work branch. Both publish to `origin/main` and clean up the work after
-the fast-forward. You can also review the changes locally and use the same
-commands without opening a pull request.
+After accepting linked work, run `cr work merge <slug>` from the project
+checkout on local `main` or from a managed project-local worktree. For
+in-place work, run `cr work merge` from the clean work branch. Both publish
+to `origin/main` and clean up the work after the fast-forward. You can also
+review the changes locally and use the same commands without opening a pull
+request. If you approve a rebase of published work, review the updated branch
+before rerunning merge.
 [Merge requirements and recovery steps](COMMANDS.md#review-work)
 
 ## Responsibility model

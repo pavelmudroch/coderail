@@ -25,6 +25,7 @@ disable-model-invocation: true
 - Review each completed implementation before committing its changes.
 - Stage only approved ticket changes. Invoke <skill>commit</skill> only when the staged diff contains approved work exclusively. Preserve pre-existing staged work and report it as a commit blocker if it cannot be kept outside the commit scope.
 - Serialize staging and commits affecting the same Git index.
+- In a managed sparse worktree, inspect both the worktree and the shared project checkout for changes. Stage and commit code in the worktree and shared planning records in the project checkout. Apply the same review and staging safeguards in both checkouts.
 - Preserve unrelated and user-owned changes.
 - Recheck available tickets after implementation, review, or commit changes ticket state.
 - Continue processing independent work while other subagents run.
