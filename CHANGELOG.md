@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `cr verify` reads shared project rules and checks files in the active sparse
   checkout. Directory scans from the project checkout skip nested worktrees.
+- Concurrent `cr ticket create` calls sharing a project allocate distinct
+  ticket IDs.
 
 ## [0.8.0] - 2026-12-02
 

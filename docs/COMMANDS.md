@@ -150,7 +150,8 @@ cr ticket close .coderail/tickets/open/0001-improve-search.md
 `cr ticket next` lists open tickets whose dependencies are satisfied, ordered by ID.
 Create a dependent ticket with `cr ticket create --depends-on 0001 "Add search filters"`.
 Use `cr ticket reopen 0001` to reopen a closed ticket. Idea and ticket commands
-support `--json` for scripts.
+support `--json` for scripts. Concurrent creates in checkouts that share the
+same ticket store wait their turn to allocate an ID and write the ticket.
 
 Activation, closure, and reopening update matching Markdown link destinations
 under `.coderail/plans` to the ticket's current path, preserving query strings
