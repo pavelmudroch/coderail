@@ -315,3 +315,11 @@ Deno.test(
         }
     },
 );
+
+Deno.test('owned Copilot agent profiles use the name before their native suffix', () => {
+    expect(instructionName('agents/worker.agent.md', 'copilot')).toBe('worker');
+    expect(instructionName('agents/worker.md', 'copilot')).toBeUndefined();
+    expect(instructionName('agents/worker.agent.md', 'claude')).toBe('worker.agent');
+    expect(instructionName('instructions/agents/worker.agent.md')).toBe('worker.agent');
+    expect(instructionName('skills/example/SKILL.md', 'copilot')).toBe('example');
+});

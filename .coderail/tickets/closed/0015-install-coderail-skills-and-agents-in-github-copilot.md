@@ -2,10 +2,11 @@
 id: "0015"
 slug: "install-coderail-skills-and-agents-in-github-copilot"
 title: "Install Coderail skills and agents in GitHub Copilot"
-status: "open"
+status: "closed"
 created_at: "2026-12-07T13:05:44.617Z"
-updated_at: "2026-12-07T13:05:44.617Z"
+updated_at: "2026-12-07T13:20:02.268Z"
 dependencies: []
+reason: "done"
 ---
 
 # Install Coderail skills and agents in GitHub Copilot
@@ -14,10 +15,10 @@ Make the current Coderail bundle available in Copilot CLI through the shared ins
 
 ## Tasks
 
-1. [ ] Add Copilot connector and lifecycle regression tests
-2. [ ] Translate bundled skills and custom agents to Copilot formats
-3. [ ] Register Copilot and exercise the shared installation lifecycle
-4. [ ] Confirm skill and agent discovery in Copilot CLI
+1. [x] Add Copilot connector and lifecycle regression tests
+2. [x] Translate bundled skills and custom agents to Copilot formats
+3. [x] Register Copilot and exercise the shared installation lifecycle
+4. [x] Confirm skill and agent discovery in Copilot CLI
 
 ## Task details
 
@@ -52,6 +53,20 @@ Use distinct fixture names and isolated local and user-wide installs so each ses
 
 - Confirm the installed skill appears in Copilot CLI, can be invoked explicitly by slash name, and exposes the expected manual-only behavior for a skill with `disable-model-invocation: true`.
 - Confirm the installed custom agent can be selected and used from each scope. Record the Copilot CLI version, commands and observed results.
+
+## Coderail CLI verification
+
+In a disposable project with isolated harness homes, the source CLI passed `cr install copilot`, `cr install --local` with `default_harness = "copilot"`, `cr doctor`, `cr install --local copilot` again, `cr uninstall --local copilot`, and `cr uninstall` using the default. Each uninstall removed 24 bundled assets and cleared its manifest.
+
+## Copilot CLI verification
+
+GitHub Copilot CLI 1.0.83 ran from two isolated Git repositories. The local run used an empty alternate `COPILOT_HOME`. The user-wide run used a separate alternate `COPILOT_HOME` and an empty project. Each fixture was installed through Coderail's shared install command.
+
+- `COPILOT_HOME="$fixture_home" copilot skill list --json` reported `cr-0015-local-skill` as `project` and `cr-0015-global-skill` as `personal-copilot` in their respective runs.
+- In the interactive `copilot --screen-reader` session, selecting `/cr-0015-local-skill` or `/cr-0015-global-skill` injected that fixture's `<skill-context>` and body marker before the model request. The ordinary `copilot -p 'Please give a harmless color response.'` session omitted the manual-only fixture from the advertised skills and request context in both scopes.
+- `copilot --agent "$fixture_agent" -p 'Respond using the selected fixture.'` sent the selected local or personal agent's instructions and unique body marker in the model request. The interactive skill and selected-agent sessions returned the fixture provider's acknowledgment.
+
+The prompt checks used `COPILOT_PROVIDER_BASE_URL="$loopback_provider/v1"`, `COPILOT_PROVIDER_WIRE_API=completions`, and `COPILOT_MODEL=gpt-4.1` with a local OpenAI-compatible fixture provider that captured the CLI's actual request. The hosted Copilot attempt returned an authentication validation error because the sandbox could not reach `api.github.com/copilot_internal/user`.
 
 ## References
 

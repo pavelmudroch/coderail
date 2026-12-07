@@ -290,7 +290,7 @@ async function checkInstructions(
                         files: [file],
                     });
                     signal.throwIfAborted();
-                    const expected = instructionName(file.path);
+                    const expected = instructionName(file.path, name);
                     if (expected !== undefined) {
                         const result = await Instructions.checkFile(
                             owned,

@@ -171,7 +171,7 @@ Deno.test(
             Deno.env.set('PATH', root);
             expect((await Project.checkExecutable(undefined, signal)).skipped).toHaveLength(1);
             expect((await Project.checkExecutable('unknown', signal)).failures).toHaveLength(1);
-            for (const name of ['codex', 'claude']) {
+            for (const name of ['codex', 'claude', 'copilot']) {
                 expect((await Project.checkExecutable(name, signal)).failures).toHaveLength(1);
                 const file = join(root, Deno.build.os === 'windows' ? `${name}.EXE` : name);
                 await Deno.writeTextFile(file, 'must never execute this fixture', { mode: 0o755 });

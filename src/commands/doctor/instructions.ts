@@ -5,10 +5,13 @@ import { basename, dirname, join, resolve } from '@std/path';
 import { createDoctorReport, type DoctorReport } from './types.ts';
 
 /** Only these instruction formats have Markdown frontmatter. References remain opaque. */
-export function instructionName(path: string): string | undefined {
+export function instructionName(path: string, harness?: string): string | undefined {
     const skill = /^(?:instructions\/|\.codex\/)?skills\/([^/]+)\/SKILL\.md$/.exec(path);
     if (skill) {
         return skill[1];
+    }
+    if (harness === 'copilot') {
+        return /^agents\/([^/]+)\.agent\.md$/.exec(path)?.[1];
     }
     const agent = /^(?:instructions\/|\.codex\/)?agents\/([^/]+)\.md$/.exec(path);
     return agent?.[1];

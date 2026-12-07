@@ -1322,3 +1322,100 @@ Deno.test('Real Codex obsolete policy removals stay within the selected scope', 
         }
     }
 });
+
+Deno.test('Real Copilot round trips explicit and configured-default installs in both scopes', async () => {
+    const get = Harness.get;
+    await using fixture = await setupInstall();
+    Harness.get = get;
+    const overrides = ['COPILOT_HOME', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR'];
+    const previous = overrides.map((name) => Deno.env.get(name));
+    const globalHome = join(fixture.root, 'personal-copilot');
+    const project = join(fixture.root, 'project');
+    const projectHome = join(project, '.github');
+    fixture.context.configuration.defaultHarness = 'copilot';
+    fixture.context.context.repositoryRoot = project;
+    Deno.env.set('COPILOT_HOME', globalHome);
+    Deno.env.set('CODEX_HOME', join(fixture.root, 'personal-codex'));
+    Deno.env.set('CLAUDE_CONFIG_DIR', join(fixture.root, 'personal-claude'));
+    try {
+        const instructions = join(fixture.root, 'instructions');
+        await Deno.remove(join(instructions, 'AGENTS.md'));
+        await Deno.mkdir(join(instructions, 'skills/sample'), { recursive: true });
+        await Deno.writeTextFile(
+            join(instructions, 'skills/sample/SKILL.md'),
+            '---\nname: sample\ndescription: Example\ndisable-model-invocation: true\n---\n<skill>sample</skill>',
+        );
+        await Deno.writeTextFile(
+            join(instructions, 'agents/worker.md'),
+            '---\nname: worker\ndescription: Example\n---\nUse <skill>sample</skill>.',
+        );
+        await Deno.mkdir(projectHome, { recursive: true });
+        await Deno.writeTextFile(join(projectHome, 'unrelated'), 'keep');
+        const uninstall = new Uninstall();
+        const remove = (args: string[]): Promise<void> =>
+            uninstall.run({ ...fixture.context, parsedArguments: uninstall.parseArguments(args) });
+        const paths = ['skills/sample/SKILL.md', 'agents/worker.agent.md'] as const;
+
+        for (const [home, scope] of [
+            [globalHome, []],
+            [projectHome, ['--local']],
+        ] as const) {
+            for (const selection of [[], ['copilot']]) {
+                await fixture.run([...scope, ...selection]);
+                const manifestPath = join(home, Path.INSTALL_MANIFEST_NAME);
+                const manifest = await InstallManifest.load(manifestPath);
+                expect(manifest?.files.map(({ path }) => path).sort()).toEqual([...paths].sort());
+                expect(await Deno.readTextFile(join(home, paths[0]))).toContain(
+                    'disable-model-invocation: true\n---\n/sample',
+                );
+                const agent = join(home, paths[1]);
+                const originalAgent = await Deno.readTextFile(agent);
+                expect(originalAgent).toContain('Use /sample.');
+                await fixture.run([...scope, ...selection]);
+                expect(await InstallManifest.load(manifestPath)).toEqual(manifest);
+                if (selection.length === 0) {
+                    await Deno.writeTextFile(agent, 'user modification');
+                    const errors = fixture.errors.length;
+                    await fixture.run([...scope, ...selection]);
+                    expect(fixture.errors).toHaveLength(errors + 1);
+                    expect(await Deno.readTextFile(agent)).toBe('user modification');
+                    expect(await InstallManifest.load(manifestPath)).toEqual(manifest);
+                    await Deno.writeTextFile(agent, originalAgent);
+                }
+                await remove([...scope, ...selection]);
+                expect(await InstallManifest.load(manifestPath)).toBeNull();
+                await expect(Deno.stat(agent)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+            }
+        }
+
+        await fixture.run(['--local', 'codex', 'claude', 'copilot']);
+        const otherManifests = [
+            join(project, Path.INSTALL_MANIFEST_NAME),
+            join(project, '.claude', Path.INSTALL_MANIFEST_NAME),
+        ];
+        const baselines = await Promise.all(otherManifests.map((path) => Deno.readFile(path)));
+        await remove(['--local', 'copilot']);
+        expect(
+            await InstallManifest.load(join(projectHome, Path.INSTALL_MANIFEST_NAME)),
+        ).toBeNull();
+        expect(await Promise.all(otherManifests.map((path) => Deno.readFile(path)))).toEqual(
+            baselines,
+        );
+        expect(await Deno.readTextFile(join(project, '.codex/agents/worker.toml'))).toContain(
+            'worker',
+        );
+        expect(await Deno.readTextFile(join(project, '.claude/agents/worker.md'))).toContain(
+            'worker',
+        );
+        expect(await Deno.readTextFile(join(projectHome, 'unrelated'))).toBe('keep');
+    } finally {
+        overrides.forEach((name, index) => {
+            const value = previous[index];
+            if (value === undefined) {
+                Deno.env.delete(name);
+            } else {
+                Deno.env.set(name, value);
+            }
+        });
+    }
+});

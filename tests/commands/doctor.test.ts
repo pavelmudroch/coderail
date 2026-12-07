@@ -644,6 +644,7 @@ Deno.test(
         const envNames = [
             'CODEX_HOME',
             'CLAUDE_CONFIG_DIR',
+            'COPILOT_HOME',
             'PATH',
             'DEFAULT_HARNESS',
             'LOG_LEVEL',
@@ -668,15 +669,18 @@ Deno.test(
         const signal = new AbortController().signal;
         const doctor = new Doctor();
         try {
-            envNames.forEach((name) => Deno.env.delete(name));
+            for (const name of envNames) {
+                Deno.env.delete(name);
+            }
             Deno.env.set('CODEX_HOME', join(root, 'codex'));
             Deno.env.set('CLAUDE_CONFIG_DIR', join(root, 'claude'));
+            Deno.env.set('COPILOT_HOME', join(root, 'copilot'));
             Deno.env.set('PATH', join(root, 'bin'));
             for (const directory of ['libexec', 'bin', 'outside', 'project/.coderail']) {
                 await Deno.mkdir(join(root, directory), { recursive: true });
             }
             await Deno.writeTextFile(entry, 'fixture', { mode: 0o755 });
-            await Deno.writeTextFile(join(root, 'bin', 'codex'), 'must never execute', {
+            await Deno.writeTextFile(join(root, 'bin', 'copilot'), 'must never execute', {
                 mode: 0o755,
             });
             await Deno.symlink(entry, join(root, 'bin', 'cr'));
@@ -686,7 +690,7 @@ Deno.test(
             });
             await Deno.writeTextFile(
                 join(project, '.coderail', 'config'),
-                'default_harness = "codex"',
+                'default_harness = "copilot"',
             );
             await Deno.writeTextFile(
                 join(project, '.coderail', '.gitignore'),
@@ -756,7 +760,7 @@ Deno.test(
                     'local harness instructions: no initialized project',
                 );
             }
-            for (const name of ['unknown', 'claude']) {
+            for (const name of ['unknown', 'codex']) {
                 await Deno.writeTextFile(
                     join(project, '.coderail', 'config'),
                     `default_harness = "${name}"`,
@@ -773,7 +777,7 @@ Deno.test(
             }
             await Deno.writeTextFile(
                 join(project, '.coderail', 'config'),
-                'default_harness = "codex"',
+                'default_harness = "copilot"',
             );
             for (const path of manifests) {
                 await Deno.writeTextFile(path, '{');
@@ -787,13 +791,13 @@ Deno.test(
                     .join('\n')
                     .split('\n')
                     .filter((line) => line.startsWith('Failure:')),
-            ).toHaveLength(6);
+            ).toHaveLength(8);
             expect(
                 output
                     .join('\n')
                     .split('\n')
                     .filter((line) => line.includes('Manual fix:')).length,
-            ).toBeGreaterThanOrEqual(6);
+            ).toBeGreaterThanOrEqual(8);
             expect(output.join('\n')).toContain('[repairable]');
             expect(output.join('\n')).toContain('Harness executable: no harness configured');
             await run(outside);
@@ -803,11 +807,11 @@ Deno.test(
                     .join('\n')
                     .split('\n')
                     .filter((line) => line.startsWith('Failure:')),
-            ).toHaveLength(3);
+            ).toHaveLength(4);
             expect(output.join('\n')).toContain(
                 'local harness instructions: no initialized project',
             );
-            // Unavailable discovery skips local checks while retaining both global findings.
+            // Unavailable discovery skips local checks while retaining global findings.
             Project.discover = () =>
                 Promise.resolve({
                     failures: [],
@@ -819,7 +823,7 @@ Deno.test(
                     .join('\n')
                     .split('\n')
                     .filter((line) => line.startsWith('Failure:')),
-            ).toHaveLength(3);
+            ).toHaveLength(4);
             expect(output.join('\n')).toContain('discovery unavailable');
             expect(await Deno.readTextFile(join(root, 'codex', Path.INSTALL_MANIFEST_NAME))).toBe(
                 '{',
@@ -866,6 +870,7 @@ Deno.test(
         const envNames = [
             'CODEX_HOME',
             'CLAUDE_CONFIG_DIR',
+            'COPILOT_HOME',
             'PATH',
             'LOG_LEVEL',
             'DEFAULT_HARNESS',
@@ -884,9 +889,12 @@ Deno.test(
             exit: Deno.exitCode,
         };
         try {
-            envNames.forEach((name) => Deno.env.delete(name));
+            for (const name of envNames) {
+                Deno.env.delete(name);
+            }
             Deno.env.set('CODEX_HOME', join(root, 'codex'));
             Deno.env.set('CLAUDE_CONFIG_DIR', join(root, 'claude'));
+            Deno.env.set('COPILOT_HOME', join(root, 'copilot'));
             Deno.env.set('PATH', join(root, 'bin'));
             for (const directory of [
                 'libexec',

@@ -451,7 +451,7 @@ Deno.test('installation default resolution checks the running source entry', asy
     const original = Deno.env.get;
     try {
         for (const path of [undefined, '']) {
-            Deno.env.get = () => path;
+            Deno.env.get = (name) => (name === 'PATH' ? path : original(name));
             const report = await Installation.check(new AbortController().signal);
             expect(report.failures).toEqual([]);
             expect(report.skipped).toHaveLength(1);
@@ -548,11 +548,11 @@ Deno.test(
 );
 
 Deno.test(
-    'global harness instructions inspect both homes and every owned file without mutation',
+    'global harness instructions inspect every home and every owned file without mutation',
     async () => {
         using _homes = isolateHarnessHomes();
         const root = await Deno.makeTempDir();
-        const env = ['CODEX_HOME', 'CLAUDE_CONFIG_DIR'] as const;
+        const env = ['CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'COPILOT_HOME'] as const;
         const previous = env.map((name) => Deno.env.get(name));
         const signal = new AbortController().signal;
         const inspect = InstallManifest.inspect;
@@ -589,7 +589,7 @@ Deno.test(
                 return inspect(home, manifest);
             };
             const report = await Installation.checkInstructions({ scope: 'global' }, signal);
-            expect(report.failures).toHaveLength(6);
+            expect(report.failures).toHaveLength(9);
             expect(
                 report.failures.every(
                     (finding) => !finding.repairable && finding.manualRepair.length > 0,
@@ -604,11 +604,11 @@ Deno.test(
             await Deno.mkdir(join(root, env[1], '.coderail-install'));
             expect(
                 (await Installation.checkInstructions({ scope: 'global' }, signal)).failures,
-            ).toHaveLength(2);
+            ).toHaveLength(4);
             Deno.env.set(env[0], 'relative');
             expect(
                 (await Installation.checkInstructions({ scope: 'global' }, signal)).failures,
-            ).toHaveLength(2);
+            ).toHaveLength(4);
             const controller = new AbortController();
             controller.abort(new Error('cancelled'));
             await expect(
@@ -654,10 +654,10 @@ Deno.test(
             InstallManifest.load = () => Promise.resolve(null);
             expect((await Installation.checkInstructions(target, signal)).failures).toEqual([]);
             Harness.get = () => null;
-            expect((await Installation.checkInstructions(target, signal)).failures).toHaveLength(2);
+            expect((await Installation.checkInstructions(target, signal)).failures).toHaveLength(3);
             Harness.get = original.get;
             Deno.lstat = () => Promise.reject(new Deno.errors.PermissionDenied('target denied'));
-            expect((await Installation.checkInstructions(target, signal)).failures).toHaveLength(2);
+            expect((await Installation.checkInstructions(target, signal)).failures).toHaveLength(3);
             Deno.lstat = original.lstat;
             const controller = new AbortController();
             InstallManifest.load = () => {
@@ -692,9 +692,11 @@ Deno.test(
 
 function isolateHarnessHomes(): Disposable {
     const root = Deno.makeTempDirSync();
-    const names = ['CODEX_HOME', 'CLAUDE_CONFIG_DIR'];
+    const names = ['CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'COPILOT_HOME'];
     const previous = names.map((name) => Deno.env.get(name));
-    names.forEach((name) => Deno.env.set(name, join(root, name)));
+    for (const name of names) {
+        Deno.env.set(name, join(root, name));
+    }
     return {
         [Symbol.dispose](): void {
             names.forEach((name, index) => {
@@ -730,9 +732,10 @@ Deno.test(
                     }
                     const home = connector.home;
                     const prefix = name === 'codex' && target.scope === 'local' ? '.codex/' : '';
+                    const agent = name === 'copilot' ? 'agents/worker.agent.md' : 'agents/worker.md';
                     const paths = [
                         'skills/custom/SKILL.md',
-                        'agents/worker.md',
+                        agent,
                         'agents/codex.toml',
                         'skills/custom/reference.md',
                     ].map((path) => prefix + path);
@@ -751,7 +754,7 @@ Deno.test(
                         '---\nname: custom\ndescription: My customized skill\n---\nCustom body',
                     );
                     await Deno.writeTextFile(
-                        join(home, prefix + 'agents/worker.md'),
+                        join(home, prefix + agent),
                         'description: My customized worker\n---\nWorker body',
                     );
                     await Deno.writeTextFile(
@@ -766,12 +769,12 @@ Deno.test(
                     const path = detail(failure, 'File');
                     expect(detail(failure, 'Scope')).toBe(target.scope);
                     expect(detail(failure, 'Expected name')).toBe('worker');
+                    const agent = harness === 'copilot' ? 'agents/worker.agent.md' : 'agents/worker.md';
                     if (target.scope === 'local') {
-                        expect(path).toBe(
-                            join(harness === 'codex' ? '.codex' : '.claude', 'agents/worker.md'),
-                        );
+                        const directory = harness === 'copilot' ? '.github' : `.${harness}`;
+                        expect(path).toBe(join(directory, agent));
                     } else {
-                        expect(path?.endsWith('agents/worker.md')).toBe(true);
+                        expect(path?.endsWith(agent)).toBe(true);
                     }
                     await failure.repair?.apply(signal);
                 }
