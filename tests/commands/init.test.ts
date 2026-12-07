@@ -230,7 +230,7 @@ Deno.test('Init preserves existing and dangling configuration symlinks', async (
     }
 });
 
-const requiredIgnoreLines = [
+const legacyIgnoreLines = [
     '*',
     '!.gitignore',
     '!config',
@@ -239,6 +239,7 @@ const requiredIgnoreLines = [
     '!tickets/',
     '!tickets/**',
 ];
+const installedIgnoreLines = [...legacyIgnoreLines, '!/.gitattributes'];
 
 Deno.test('Init repairs ignore rules once while preserving custom content', async () => {
     const root = await Deno.makeTempDir();
@@ -246,16 +247,17 @@ Deno.test('Init repairs ignore rules once while preserving custom content', asyn
     try {
         const command = new Init();
         await command.run(context(root));
-        expect(await Deno.readTextFile(path)).toBe(requiredIgnoreLines.join('\n') + '\n');
+        expect(await Deno.readTextFile(path)).toBe(installedIgnoreLines.join('\n') + '\n');
         for (const custom of [
             '',
             '# custom\n*\n!plans/\ncustom',
             '*\n# custom\n!tickets/\n',
             '# custom\r\n*\r\n',
+            legacyIgnoreLines.join('\n') + '\n',
         ]) {
             await Deno.writeTextFile(path, custom);
             const expected = custom.startsWith('*\n') ? custom : '*\n' + custom;
-            const missing = requiredIgnoreLines
+            const missing = installedIgnoreLines
                 .slice(1)
                 .filter((line) => !custom.split(/\r?\n/).includes(line));
             const repaired =
@@ -265,7 +267,7 @@ Deno.test('Init repairs ignore rules once while preserving custom content', asyn
             await command.run(context(root));
             expect(await Deno.readTextFile(path)).toBe(repaired);
         }
-        const complete = requiredIgnoreLines.join('\n') + '\n# custom\nplans/**';
+        const complete = installedIgnoreLines.join('\n') + '\n# custom\nplans/**';
         await Deno.writeTextFile(path, complete);
         await command.run(context(root));
         expect(await Deno.readTextFile(path)).toBe(complete);
@@ -295,6 +297,7 @@ Deno.test('Init ignores runtime output without untracking existing files', async
         await new Init().run(context(root));
         const visible = [
             '.gitignore',
+            '.gitattributes',
             'config',
             'plans/IDEA.md',
             'plans/nested/content.md',
@@ -304,7 +307,7 @@ Deno.test('Init ignores runtime output without untracking existing files', async
         for (const path of [...visible, 'output/run/log.txt', 'runtime.json']) {
             const target = join(root, '.coderail', path);
             await Deno.mkdir(join(target, '..'), { recursive: true });
-            if (!['.gitignore', 'config'].includes(path)) {
+            if (!['.gitignore', '.gitattributes', 'config'].includes(path)) {
                 await Deno.writeTextFile(target, 'content');
             }
         }
@@ -652,7 +655,8 @@ Deno.test('Init previews the checkout root and applies to the explicit dry direc
     const root = await Deno.makeTempDir();
     const repo = join(root, 'repo');
     const nested = join(repo, 'nested');
-    const path = join(repo, '.gitattributes');
+    const path = join(repo, '.coderail', '.gitattributes');
+    const ignore = join(repo, '.coderail', '.gitignore');
     const output = Log.output;
     const messages: string[] = [];
     try {
@@ -674,15 +678,25 @@ Deno.test('Init previews the checkout root and applies to the explicit dry direc
         await command.run(context(repo, ['--dry', 'nested']));
         expect(messages).not.toContain(`copy: ${path}`);
         expect((await Deno.stat(join(nested, '.coderail', 'config'))).isFile).toBe(true);
-        await expect(Deno.stat(join(nested, '.gitattributes'))).rejects.toBeInstanceOf(
+        await expect(Deno.stat(join(nested, '.coderail', '.gitattributes'))).rejects.toBeInstanceOf(
             Deno.errors.NotFound,
         );
         await expect(Deno.stat(path)).rejects.toBeInstanceOf(Deno.errors.NotFound);
 
+        const legacyIgnore = legacyIgnoreLines.join('\n') + '\n';
+        await Deno.mkdir(join(repo, '.coderail'));
+        await Deno.writeTextFile(ignore, legacyIgnore);
+        await command.run(context(repo, ['--dry']));
+        expect(messages).toContain(`copy: ${ignore}`);
+        expect(messages).toContain(`copy: ${path}`);
+        expect(await Deno.readTextFile(ignore)).toBe(legacyIgnore);
+        await expect(Deno.stat(path)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+
+        messages.length = 0;
         await command.run(context(root, ['--dry', 'repo']));
         expect(messages).toContain(`copy: ${path}`);
-        expect(await Deno.readTextFile(path)).toBe('/.coderail/** linguist-generated\n');
-        await expect(Deno.stat(join(root, '.gitattributes'))).rejects.toBeInstanceOf(
+        expect(await Deno.readTextFile(path)).toBe('** linguist-generated\n');
+        await expect(Deno.stat(join(root, '.coderail', '.gitattributes'))).rejects.toBeInstanceOf(
             Deno.errors.NotFound,
         );
     } finally {

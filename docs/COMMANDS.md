@@ -26,8 +26,9 @@ cr ticket next
 
 `cr init` creates `.coderail/config` without replacing an existing
 configuration. It also creates or repairs `.coderail/.gitignore`, preserving
-custom content. Runtime output is ignored; the configuration, ignore file, plans,
-and tickets remain eligible for version control, including nested content.
+custom content. Runtime output is ignored. The configuration, ignore file,
+attributes file, plans, and tickets remain eligible for version control,
+including nested content.
 Already tracked files stay tracked; init does not remove them from Git's index.
 
 For existing projects, rerun `cr init` from the project root to repair the ignore
@@ -36,13 +37,18 @@ and report incomplete initialization with `cr init` guidance. They do not skip
 an incomplete nested project in favor of an initialized parent. Init remains
 available to repair it.
 
-At a Git worktree root, `cr init` also adds `/.coderail/** linguist-generated`
-to `.gitattributes`. Rerun `cr init` at the root of an existing project to adopt
-the rule, then commit `.gitattributes`. GitHub collapses matching diffs by
-default and excludes the files from the repository's language statistics.
-Reviewers can expand the diffs in **Files changed**. To keep configuration
-diffs visible, put `/.coderail/config -linguist-generated` below the default rule.
-Run `cr init --dry` to preview a pending `.gitattributes` update.
+At a Git worktree root, `cr init` adds `** linguist-generated` to
+`.coderail/.gitattributes`. GitHub collapses matching diffs by default and
+excludes the files from the repository's language statistics. Reviewers can
+expand the diffs in **Files changed**.
+
+To migrate an existing project, rerun `cr init` at the worktree root and commit
+`.coderail/.gitattributes` and `.coderail/.gitignore`. Local attributes override
+matching root-level Linguist rules. To keep configuration diffs visible, put
+`/config -linguist-generated` below the default in `.coderail/.gitattributes`.
+After moving any exceptions, manually remove the old
+`/.coderail/** linguist-generated` rule from the root `.gitattributes` and commit
+that change. Run `cr init --dry` to preview pending updates to the local files.
 
 Tickets and ideas are Markdown files under `.coderail`, so you can edit their
 contents and keep them in version control alongside your code.

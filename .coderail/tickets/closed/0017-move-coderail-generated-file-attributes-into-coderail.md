@@ -2,10 +2,11 @@
 id: "0017"
 slug: "move-coderail-generated-file-attributes-into-coderail"
 title: "Move Coderail generated-file attributes into .coderail"
-status: "open"
+status: "closed"
 created_at: "2026-12-07T13:15:12.946Z"
-updated_at: "2026-12-07T13:15:12.946Z"
+updated_at: "2026-12-07T13:25:09.192Z"
 dependencies: []
+reason: "done"
 ---
 
 # Move Coderail generated-file attributes into .coderail
@@ -14,9 +15,9 @@ Generate the Linguist rule in `.coderail/.gitattributes` so Coderail's GitHub di
 
 ## Tasks
 
-1. [ ] Update regression tests for the new attributes location
-2. [ ] Move attribute generation and add the ignore exception
-3. [ ] Adopt the new layout in Coderail and document migration
+1. [x] Update regression tests for the new attributes location
+2. [x] Move attribute generation and add the ignore exception
+3. [x] Adopt the new layout in Coderail and document migration
 
 ## Task details
 

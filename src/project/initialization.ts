@@ -15,7 +15,7 @@ export const projectIgnoreLines = [
 
 type CollectedInput = { original: string | undefined };
 
-const generatedAttribute = '/.coderail/** linguist-generated';
+const generatedAttribute = '** linguist-generated';
 
 async function ensureConfig(
     projectRoot: string,
@@ -73,7 +73,7 @@ async function ensureIgnoreRules(
     }
     const lines = original.split(/\r?\n/);
     let repaired = lines[0] === '*' ? original : '*\n' + original;
-    for (const line of projectIgnoreLines.slice(1)) {
+    for (const line of [...projectIgnoreLines.slice(1), '!/.gitattributes']) {
         if (!lines.includes(line)) {
             if (!repaired.endsWith('\n')) {
                 repaired += '\n';
@@ -170,11 +170,10 @@ async function isGitWorktreeRoot(projectRoot: string, signal: AbortSignal): Prom
 }
 
 async function installGeneratedAttribute(
-    projectRoot: string,
+    path: string,
     signal: AbortSignal,
     preview?: Map<string, Uint8Array | null>,
 ): Promise<boolean> {
-    const path = join(projectRoot, '.gitattributes');
     let original = preview?.get(path);
     if (original === undefined) {
         try {
@@ -198,8 +197,7 @@ async function installGeneratedAttribute(
     const alreadyPresent = content.split(/\r?\n/).some((line) => {
         const [pattern, ...attributes] = line.trim().split(/[ \t]+/);
         return (
-            (pattern === '/.coderail/**' || pattern === '"/.coderail/**"') &&
-            attributes.includes('linguist-generated')
+            (pattern === '**' || pattern === '"**"') && attributes.includes('linguist-generated')
         );
     });
     if (alreadyPresent) {
@@ -246,12 +244,13 @@ async function initialize(options: ApplyOptions): Promise<TemplateReport> {
     }
     const report = await Templates.apply({ ...options, projectRoot }, preview);
     const allActions = [...actions, ...report.actions];
+    const attributesPath = join(directory, '.gitattributes');
     if (
         report.conflicts.length === 0 &&
         (await isGitWorktreeRoot(projectRoot, options.signal)) &&
-        (await installGeneratedAttribute(projectRoot, options.signal, preview))
+        (await installGeneratedAttribute(attributesPath, options.signal, preview))
     ) {
-        allActions.push({ kind: 'copy', path: join(projectRoot, '.gitattributes') });
+        allActions.push({ kind: 'copy', path: attributesPath });
     }
     return { actions: allActions, conflicts: report.conflicts };
 }
