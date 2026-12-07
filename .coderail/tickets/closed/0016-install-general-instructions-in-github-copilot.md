@@ -2,11 +2,12 @@
 id: "0016"
 slug: "install-general-instructions-in-github-copilot"
 title: "Install general instructions in GitHub Copilot"
-status: "open"
+status: "closed"
 created_at: "2026-12-07T13:05:46.999Z"
-updated_at: "2026-12-07T13:05:46.999Z"
+updated_at: "2026-12-07T13:24:17.338Z"
 dependencies:
   - "0015"
+reason: "done"
 ---
 
 # Install general instructions in GitHub Copilot
@@ -15,9 +16,9 @@ When a Coderail bundle includes general instructions, install them in Copilot's 
 
 ## Tasks
 
-1. [ ] Add instruction translation and ownership regression tests
-2. [ ] Emit the canonical Copilot instructions file
-3. [ ] Confirm instruction discovery in Copilot CLI
+1. [x] Add instruction translation and ownership regression tests
+2. [x] Emit the canonical Copilot instructions file
+3. [x] Confirm instruction discovery in Copilot CLI
 
 ## Task details
 
@@ -37,6 +38,19 @@ Implement `CopilotConnector.translateGlobalInstructions` with a single home-rela
 ### 3. Confirm instruction discovery in Copilot CLI
 
 Use a benign fixture instruction with a marker that can be observed in a representative CLI session. Verify repository-wide discovery from a local install and personal discovery from an isolated user-wide install under an alternate `COPILOT_HOME`. Keep the other scope clear of the fixture during each check. Record the Copilot CLI version, commands and observed results.
+
+## Copilot CLI verification
+
+GitHub Copilot CLI 1.0.83 ran from two disposable Git repositories with separate alternate `COPILOT_HOME` values. Coderail's shared install command installed each fixture with `install --local copilot` or `install copilot`, respectively. The local fixture's personal home contained no instruction file. The personal fixture's repository contained no instruction file.
+
+Each run set `COPILOT_PROVIDER_BASE_URL="$loopback_provider/v1"`, `COPILOT_PROVIDER_WIRE_API=completions`, and `COPILOT_MODEL=gpt-4.1` and invoked:
+
+```sh
+copilot --no-remote --no-remote-export --no-auto-update --disable-builtin-mcps \
+  --no-color --no-ask-user --available-tools=skill -p 'Give a brief and harmless response.'
+```
+
+The loopback fixture provider captured `CODERAIL_0016_LOCAL_VERIFIED` in the local run's system message and `CODERAIL_0016_GLOBAL_VERIFIED` in the personal run's system message. Each request contained only its own scope's marker, and each CLI session returned the provider's acknowledgment.
 
 ## References
 

@@ -106,7 +106,17 @@ Deno.test('Copilot generates a native Markdown agent profile from neutral metada
     expect(input).toEqual(before);
 });
 
-Deno.test('Copilot rejects invalid Markdown assets and unsupported general instructions', async () => {
+Deno.test('Copilot translates general instructions to the canonical home-relative path', async () => {
+    using connector = new CopilotConnector(local);
+    const input = file('AGENTS.md', '\uFEFFUse <skill>sample</skill>.\r\n');
+    const before = structuredClone(input);
+    const output = await connector.translateGlobalInstructions(input);
+    expect(output).toEqual([file('copilot-instructions.md', '\uFEFFUse /sample.\r\n')]);
+    output[0]?.content.fill(0);
+    expect(input).toEqual(before);
+});
+
+Deno.test('Copilot rejects invalid Markdown assets', async () => {
     using connector = new CopilotConnector(local);
     const skill = '---\nname: sample\ndescription: Example\n---\nBody';
     const invalid = (path: string): ConnectorFile => ({ path, content: new Uint8Array([255]) });
@@ -147,7 +157,7 @@ Deno.test('Copilot rejects invalid Markdown assets and unsupported general instr
     await expect(connector.translateSubagent(file('worker.md', skill))).rejects.toThrow(
         'worker.md: frontmatter name must equal "worker"',
     );
-    await expect(connector.translateGlobalInstructions(file('AGENTS.md', 'body'))).rejects.toThrow(
-        'AGENTS.md: Copilot does not support installing general instructions',
+    await expect(connector.translateGlobalInstructions(invalid('AGENTS.md'))).rejects.toThrow(
+        'AGENTS.md: invalid UTF-8 Markdown',
     );
 });

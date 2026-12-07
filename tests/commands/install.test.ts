@@ -1365,6 +1365,9 @@ Deno.test('Real Copilot round trips explicit and configured-default installs in 
                 const manifestPath = join(home, Path.INSTALL_MANIFEST_NAME);
                 const manifest = await InstallManifest.load(manifestPath);
                 expect(manifest?.files.map(({ path }) => path).sort()).toEqual([...paths].sort());
+                await expect(
+                    Deno.stat(join(home, 'copilot-instructions.md')),
+                ).rejects.toBeInstanceOf(Deno.errors.NotFound);
                 expect(await Deno.readTextFile(join(home, paths[0]))).toContain(
                     'disable-model-invocation: true\n---\n/sample',
                 );
@@ -1419,3 +1422,74 @@ Deno.test('Real Copilot round trips explicit and configured-default installs in 
         });
     }
 });
+
+for (const local of [false, true]) {
+    Deno.test(`Real Copilot ${local ? 'local' : 'global'} instructions respect file ownership`, async () => {
+        const get = Harness.get;
+        await using fixture = await setupInstall(local);
+        Harness.get = get;
+        const override = Deno.env.get('COPILOT_HOME');
+        const personalHome = join(fixture.root, 'alternate-copilot');
+        Deno.env.set('COPILOT_HOME', personalHome);
+        const home = local ? join(fixture.root, '.github') : personalHome;
+        const filename = 'copilot-instructions.md';
+        const destination = join(home, filename);
+        const manifestPath = join(home, Path.INSTALL_MANIFEST_NAME);
+        const uninstall = new Uninstall();
+        const remove = (flags: string[] = []): Promise<void> =>
+            uninstall.run({
+                ...fixture.context,
+                parsedArguments: uninstall.parseArguments([
+                    ...(local ? ['--local'] : []),
+                    'copilot',
+                    ...flags,
+                ]),
+            });
+        const install = (flags: string[] = []): Promise<void> => fixture.run(['copilot', ...flags]);
+        const text = 'Use /sample.\n';
+        try {
+            await Deno.writeTextFile(
+                join(fixture.root, Path.INSTRUCTIONS_DIR, 'AGENTS.md'),
+                'Use <skill>sample</skill>.\n',
+            );
+            await install();
+            expect(fixture.errors).toEqual([]);
+            expect(await Deno.readTextFile(destination)).toBe(text);
+            const manifest = await InstallManifest.capture(home, [filename]);
+            expect(await InstallManifest.load(manifestPath)).toEqual(manifest);
+            await install();
+            expect(await Deno.readTextFile(destination)).toBe(text);
+            expect(await InstallManifest.load(manifestPath)).toEqual(manifest);
+            await remove();
+            await expect(Deno.stat(destination)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+            expect(await InstallManifest.load(manifestPath)).toBeNull();
+
+            await Deno.writeTextFile(destination, 'unowned');
+            await install();
+            expect(fixture.errors).toHaveLength(1);
+            await remove();
+            expect(await Deno.readTextFile(destination)).toBe('unowned');
+            expect(await InstallManifest.load(manifestPath)).toBeNull();
+            await install(['--force', '--yes']);
+            expect(await Deno.readTextFile(destination)).toBe(text);
+            expect(await InstallManifest.load(manifestPath)).toEqual(manifest);
+
+            await Deno.writeTextFile(destination, 'modified');
+            await install();
+            expect(fixture.errors).toHaveLength(2);
+            await expect(remove()).rejects.toThrow(`Modified file "${filename}" requires --force.`);
+            await remove(['--force', '--no']);
+            expect(await Deno.readTextFile(destination)).toBe('modified');
+            expect(await InstallManifest.load(manifestPath)).toEqual(manifest);
+            await remove(['--force', '--yes']);
+            await expect(Deno.stat(destination)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+            expect(await InstallManifest.load(manifestPath)).toBeNull();
+        } finally {
+            if (override === undefined) {
+                Deno.env.delete('COPILOT_HOME');
+            } else {
+                Deno.env.set('COPILOT_HOME', override);
+            }
+        }
+    });
+}

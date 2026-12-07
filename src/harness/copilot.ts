@@ -57,9 +57,12 @@ export class CopilotConnector implements HarnessConnector {
     }
 
     translateGlobalInstructions(file: ConnectorFile): Promise<ConnectorFile[]> {
-        return Promise.reject(
-            new Error(`${file.path}: Copilot does not support installing general instructions.`),
-        );
+        return Promise.resolve().then(() => [
+            {
+                path: 'copilot-instructions.md',
+                content: new TextEncoder().encode(this.translatePrompt(decodeMarkdown(file))),
+            },
+        ]);
     }
 
     async translateSubagent(file: ConnectorFile): Promise<ConnectorFile[]> {
