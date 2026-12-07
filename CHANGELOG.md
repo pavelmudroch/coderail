@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-07
+
 ### Added
 
 - `cr install copilot` and `cr uninstall copilot` manage GitHub Copilot CLI skills,
@@ -303,7 +305,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instructions for either harness is not yet functional, including project-local
   installation with `--local`.
 
-[Unreleased]: https://github.com/pavelmudroch/coderail/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/pavelmudroch/coderail/compare/v0.10.0...HEAD
 [0.1.0]: https://github.com/pavelmudroch/coderail/releases/tag/v0.1.0
 [0.1.1]: https://github.com/pavelmudroch/coderail/compare/v0.1.0...v0.1.1
 [0.2.0]: https://github.com/pavelmudroch/coderail/compare/v0.1.1...v0.2.0
@@ -316,3 +318,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [0.7.0]: https://github.com/pavelmudroch/coderail/compare/v0.6.0...v0.7.0
 [0.8.0]: https://github.com/pavelmudroch/coderail/compare/v0.7.0...v0.8.0
 [0.9.0]: https://github.com/pavelmudroch/coderail/compare/v0.8.0...v0.9.0
+[0.10.0]: https://github.com/pavelmudroch/coderail/compare/v0.9.0...v0.10.0
