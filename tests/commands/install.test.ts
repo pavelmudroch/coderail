@@ -120,6 +120,7 @@ async function setupInstall(local = false): Promise<InstallFixture> {
         confirm: Log.confirm,
         write: Fs.write,
         save: InstallManifest.save,
+        exitCode: Deno.exitCode,
     };
     const messages: unknown[][] = [];
     const errors: unknown[][] = [];
@@ -183,6 +184,7 @@ async function setupInstall(local = false): Promise<InstallFixture> {
             Log.confirm = original.confirm;
             Fs.write = original.write;
             InstallManifest.save = original.save;
+            Deno.exitCode = original.exitCode;
             await Deno.remove(root, { recursive: true });
         },
     };
@@ -358,6 +360,7 @@ Deno.test('Install leaves files untouched after translation failure', async () =
     };
     await fixture.run();
     expect(fixture.errors).toHaveLength(1);
+    expect(Deno.exitCode).toBe(1);
     await expect(Deno.stat(fixture.home)).rejects.toBeInstanceOf(Deno.errors.NotFound);
 });
 

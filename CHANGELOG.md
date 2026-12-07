@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `cr install` exits with status `1` when installation fails for any requested
+  harness.
+
 ## [0.10.0] - 2026-12-07
 
 ### Added

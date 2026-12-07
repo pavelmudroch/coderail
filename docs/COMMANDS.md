@@ -85,6 +85,8 @@ cr uninstall --local codex
 
 You can name multiple harnesses in one command. If you omit the harness, CodeRail uses
 `default_harness` from configuration; for example, `default_harness = codex`.
+If installation fails for a harness, `cr install` reports the error, continues
+with any remaining harnesses, and exits with status `1`.
 
 | Harness | Global home | Project-local destinations |
 | --- | --- | --- |

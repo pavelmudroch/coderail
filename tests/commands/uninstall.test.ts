@@ -130,6 +130,7 @@ async function setupUninstall(
         inspect: InstallManifest.inspect,
         confirm: Log.confirm,
         isTerminal: Deno.stdin.isTerminal,
+        exitCode: Deno.exitCode,
     };
     const events: string[] = [];
     const messages: unknown[][] = [];
@@ -194,6 +195,7 @@ async function setupUninstall(
             InstallManifest.inspect = original.inspect;
             Log.confirm = original.confirm;
             Deno.stdin.isTerminal = original.isTerminal;
+            Deno.exitCode = original.exitCode;
             await Deno.remove(root, { recursive: true });
         },
     };

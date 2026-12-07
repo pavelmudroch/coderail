@@ -176,6 +176,7 @@ export class Install implements Command<InstallArguments> {
                     context.parsedArguments.args,
                 );
             } catch (error) {
+                Deno.exitCode = 1;
                 Log.error(`Failed to install instructions for ${harness.name}`, error);
             }
         }
