@@ -55,11 +55,12 @@ contents and keep them in version control alongside your code.
 
 ## Agent instructions
 
-Install CodeRail's bundled skills and subagents for Codex or Claude.
+Install CodeRail's bundled skills and subagents for Codex, Claude, or GitHub Copilot CLI.
 
 ```sh
 cr install codex
 cr install claude
+cr install copilot
 ```
 
 The `orchestrate` skill delegates ready-ticket implementation, review, and
@@ -82,26 +83,30 @@ cr install --local codex
 cr uninstall --local codex
 ```
 
-You can name both harnesses in one command. If you omit the harness, CodeRail uses
+You can name multiple harnesses in one command. If you omit the harness, CodeRail uses
 `default_harness` from configuration; for example, `default_harness = codex`.
 
 | Harness | Global home | Project-local destinations |
 | --- | --- | --- |
 | Codex | `~/.codex`, or absolute `CODEX_HOME` | `.codex/skills/`, `.codex/agents/`, and `AGENTS.md` |
 | Claude | `~/.claude`, or absolute `CLAUDE_CONFIG_DIR` | `.claude/skills/`, `.claude/agents/`, and `.claude/rules/coderail.md` |
+| GitHub Copilot CLI | `~/.copilot`, or absolute `COPILOT_HOME` | `.github/skills/`, `.github/agents/`, and `.github/copilot-instructions.md` |
 
 Global skills and subagents go into `skills/` and `agents/` under the harness
-home. General instructions, when bundled, become Codex `AGENTS.md` or Claude
-`rules/coderail.md`. Codex subagents are generated as TOML files; Claude subagents
-remain Markdown. Local operations ignore global home overrides and target the
-nearest ancestor containing `.coderail`, including when invoked from a subdirectory.
+home. General instructions, when bundled, become `AGENTS.md` for Codex,
+`rules/coderail.md` for Claude, or `copilot-instructions.md` for GitHub Copilot.
+Codex subagents use TOML. Claude subagents use Markdown, and Copilot custom
+agents use `agents/<name>.agent.md`. CodeRail translates skill references to
+slash commands such as `/explore` for Copilot.
+Local operations ignore global home overrides and target the nearest ancestor
+containing `.coderail`, including when invoked from a subdirectory.
 
 CodeRail tracks installed files in a separate `.coderail-install` manifest for
 each harness and scope. Unchanged owned files update without prompts; existing
 unowned files and modified owned files require `--force` and confirmation.
 For unattended conflict handling, combine `--force` with `--yes` to approve or
-`--no` to decline. Codex `AGENTS.md` is managed as a whole file, without merging
-existing project instructions.
+`--no` to decline. CodeRail manages Codex `AGENTS.md` and Copilot
+`copilot-instructions.md` as whole files.
 
 `cr uninstall <harness>` removes owned instruction files in the selected scope.
 Modified files require the same force and confirmation options; unrelated files

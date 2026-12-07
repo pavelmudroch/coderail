@@ -15,7 +15,7 @@ disable-model-invocation: true
 - Read `cr --help`, `cr <command> --help`, or `cr <command> <subcommand> --help` for installed syntax. Use `cr idea --json` and `cr ticket next --json` for structured discovery.
 - Prefer installed behavior over remembered syntax. Consult matching project documentation and implementation when available; distinguish implemented behavior from plans and examples.
 - Read the relevant sibling skill's `SKILL.md` before carrying out its workflow. Locate installed skills through the harness when sibling files are unavailable.
-- Explain skill invocation through the agent interface: use `$explore` in Codex or `/explore` in Claude, substituting the relevant skill name. Keep agent skills distinct from `cr` subcommands.
+- Explain skill invocation through the agent interface using `$explore` in Codex or `/explore` in Claude and GitHub Copilot, substituting the relevant skill name. Keep agent skills distinct from `cr` subcommands.
 - Ask for missing consequential decisions only after checking available project context; state uncertainty when evidence cannot resolve it.
 
 ## Choose the next step
@@ -45,10 +45,10 @@ Use `code` for implementation and code-review conventions, `question` for focuse
 - Run `cr init` from the intended project root. Preserve existing configuration; use it again to repair `.coderail/.gitignore`. Keep configuration, plans, and tickets eligible for version control; keep runtime output ignored.
 - Resolve commands against the nearest ancestor `.coderail` directory. Repair incomplete nested initialization instead of silently targeting a parent project. Use `cr --cwd <project> ...` to choose another working directory.
 - Configure project checks in `.coderail/config` before implementation. Install the tools invoked by those checks separately.
-- Install bundled skills and subagents with `cr install codex`, `cr install claude`, or both harness names. Add `--local` for the initialized project; otherwise use global installation.
-- Set `default_harness = codex` or `claude` in configuration when omitting the harness argument; check `DEFAULT_HARNESS` for an environment override.
-- Explain global harness homes as `~/.codex` or absolute `CODEX_HOME`, and `~/.claude` or absolute `CLAUDE_CONFIG_DIR`. Explain local targets as `.codex/skills/` and `.codex/agents/`, or `.claude/skills/` and `.claude/agents/`.
-- Account for bundled general instructions at Codex `AGENTS.md` or Claude `rules/coderail.md` within the chosen scope. Treat Codex `AGENTS.md` as a whole-file replacement, without merging existing instructions.
+- Install bundled skills and subagents with `cr install codex`, `cr install claude`, or `cr install copilot`. One command can name multiple harnesses. Add `--local` for the initialized project.
+- Set `default_harness` to `codex`, `claude`, or `copilot` in configuration when omitting the harness argument. Check `DEFAULT_HARNESS` for an environment override.
+- Explain global harness homes as `~/.codex`, `~/.claude`, and `~/.copilot`, with absolute overrides `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, and `COPILOT_HOME`, respectively. Local skills and subagents go into `skills/` and `agents/` under `.codex/`, `.claude/`, or `.github/`. Copilot custom agents use `<name>.agent.md`.
+- Account for bundled general instructions at Codex `AGENTS.md`, Claude `rules/coderail.md`, or Copilot `copilot-instructions.md` within the chosen scope. CodeRail manages Codex and Copilot general instructions as whole files.
 - Use the scope-specific `.coderail-install` manifest to understand ownership. Preserve unowned and modified files; inspect reported conflicts before recommending overwrite options.
 - Explain `--force` as permitting per-file conflict confirmation; combine it with `--yes` to approve or `--no` to decline unattended conflicts only when that choice matches user intent.
 - Use `cr uninstall [--local] <harness>` to remove owned instruction files in the selected scope. Preserve unrelated files and apply the same protections to modified files.

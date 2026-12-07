@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `cr install copilot` and `cr uninstall copilot` manage GitHub Copilot CLI skills,
+  custom agents, and general instructions when bundled. Use `--local` for the
+  project's `.github/` directory. `cr doctor` checks both installation scopes.
+
+### Changed
+
+- `cr init` now writes the `linguist-generated` rule to `.coderail/.gitattributes`.
+  Rerun init and move any exceptions before removing the old root rule.
+
+### Fixed
+
+- `cr archive apply` removes empty source directories beneath `.coderail/plans/`
+  and `.coderail/tickets/` after archiving.
+
 ## [0.9.0] - 2026-12-04
 
 ### Added

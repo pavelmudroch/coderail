@@ -151,11 +151,13 @@ Doctor checks:
 - Global and project configuration files and environment overrides. In source
   development mode, the source repository's `.coderail/config` is also validated;
   its settings apply only when it is the selected project.
-- Installed Codex and Claude instruction manifests and owned files, both globally
-  and in the selected project. A missing instruction manifest is allowed.
+- Installed Codex, Claude, and GitHub Copilot CLI instruction manifests and owned
+  files, both globally and in the selected project. A missing instruction
+  manifest is allowed.
 - Bundled and manifest-owned Markdown skills and subagents: frontmatter must have
-  the name expected from the skill directory or agent filename and a nonblank
-  string description. Valid customized metadata and bodies are allowed without
+  the name expected from the skill directory or agent filename (for example,
+  `reviewer` for a Copilot `reviewer.agent.md`) and a nonblank string
+  description. Valid customized metadata and bodies are allowed without
   matching the recorded checksum. Other owned instruction formats, including
   Codex TOML agents, references, and general instructions, retain integrity checks.
 - Ticket files directly under `.coderail/tickets/open`, `active`, and `closed`:

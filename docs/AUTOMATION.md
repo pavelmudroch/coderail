@@ -29,9 +29,9 @@ user accepts the work.
 
 Run `cr init` as a one-time repository setup and configure the project's
 verification rules. Establish agent guidance by installing the Coderail skills
-and subagents with `cr install codex` or `cr install claude`. Add `--local` to
-install for the initialized project. Use the same install command to refresh the
-agent instructions.
+and subagents with `cr install codex`, `cr install claude`, or `cr install copilot`.
+Add `--local` to install for the initialized project. Use the same install
+command to refresh the agent instructions.
 
 ## 2. Establish work context
 
@@ -67,9 +67,9 @@ dependencies and acceptance criteria.
 ## 4. Orchestrate implementation
 
 Open an agent session in the project with subagent support enabled. Invoke
-`$orchestrate` in Codex or `/orchestrate` in Claude. The skill delegates
-implementation and review and commits approved ticket changes, so the session
-needs permission to run project checks and make local Git commits.
+`$orchestrate` in Codex or `/orchestrate` in Claude and GitHub Copilot CLI. The skill
+delegates implementation and review and commits approved ticket changes, so the
+session needs permission to run project checks and make local Git commits.
 
 The user can interrupt, inspect, redirect, or extend the work at any point.
 Multiple orchestration runs can take place on the same work branch.

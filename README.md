@@ -3,7 +3,7 @@
 CodeRail helps you build software with coding agents while staying involved in
 what gets built and understanding how it works. It combines agent skills with a
 small CLI for organizing ideas, tracking tickets, and running project checks.
-It works with Codex and Claude.
+It works with Codex, Claude, and GitHub Copilot CLI.
 
 ## Table of contents
 
@@ -86,7 +86,7 @@ on the next step.
 ### 1. Set up your project
 
 [Install CodeRail](docs/INSTALLATION.md#installation), then initialize your project
-and [install the skills](docs/COMMANDS.md#agent-instructions) for Codex or Claude.
+and [install the agent instructions](docs/COMMANDS.md#agent-instructions).
 Configure [verification rules](docs/COMMANDS.md#verify-your-changes) for your
 formatter, linter, type checker, and tests before starting implementation.
 
