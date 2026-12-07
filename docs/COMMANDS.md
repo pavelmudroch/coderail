@@ -343,8 +343,14 @@ identity to commit the batch to the local `coderail/archive-history` branch.
 Switch away from that branch in any worktree before applying. Apply then removes
 source files from the working tree, leaving the deletions unstaged for review
 and commit in the target checkout. CodeRail attempts rollback if source removal
-fails. New tickets can reuse IDs removed from the checkout, so use the batch ID
-and listing path to identify an archived ticket.
+fails. After all source files are removed, apply prunes their empty ancestor
+directories starting with the deepest. It keeps `.coderail/plans/` and
+`.coderail/tickets/`, and can remove `.coderail/tickets/closed/` after archiving
+the last ticket there if the directory is empty. Unexpected directory cleanup
+errors produce warnings and the archive batch stays recorded.
+
+New tickets can reuse IDs removed from the checkout, so use the batch ID and
+listing path to identify an archived ticket.
 
 Browse retained files from a Git checkout with the local archive branch. These
 commands also work after the archived records have left the project tree.

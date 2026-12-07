@@ -1,5 +1,6 @@
+import { Log } from '@log';
 import { Path } from '@path';
-import { dirname, join, SEPARATOR } from '@std/path';
+import { dirname, join, relative, SEPARATOR } from '@std/path';
 
 import {
     applyLinkEdits,
@@ -469,6 +470,55 @@ async function rollback(
     return 'Rollback succeeded. Deleted source files restored and failed batch removed.';
 }
 
+async function isEmptyDirectory(path: string): Promise<boolean> {
+    for await (const _entry of Deno.readDir(path)) {
+        return false;
+    }
+    return true;
+}
+
+async function pruneSourceDirectories(root: string, files: SourceFile[]): Promise<void> {
+    const planRoot = join(root, plansDirectory) + SEPARATOR;
+    const ticketRoot = join(root, Path.CODERAIL_DIR, Path.TICKETS_DIR) + SEPARATOR;
+    const candidates = new Set<string>();
+    for (const { path } of files) {
+        let parent = dirname(join(root, path));
+        while (parent.startsWith(planRoot) || parent.startsWith(ticketRoot)) {
+            candidates.add(parent);
+            parent = dirname(parent);
+        }
+    }
+    const deepestFirst = [...candidates].sort(
+        (a, b) => b.split(SEPARATOR).length - a.split(SEPARATOR).length,
+    );
+    for (const path of deepestFirst) {
+        try {
+            if (
+                !(await Deno.lstat(path)).isDirectory ||
+                (await Deno.realPath(path)) !== path ||
+                !(await isEmptyDirectory(path))
+            ) {
+                continue;
+            }
+            // Require a directory even if the entry changes after the checks.
+            await Deno.remove(path + SEPARATOR);
+        } catch (error) {
+            const code = (error as { code?: string } | undefined)?.code;
+            if (
+                error instanceof Deno.errors.NotFound ||
+                error instanceof Deno.errors.NotADirectory ||
+                code === 'ENOTEMPTY' ||
+                code === 'EEXIST'
+            ) {
+                continue;
+            }
+            Log.warn(
+                `Could not prune archive source directory "${relative(root, path)}". ${String(error)}`,
+            );
+        }
+    }
+}
+
 export async function applyArchive(
     projectRoot: string,
     name: string,
@@ -547,6 +597,7 @@ export async function applyArchive(
             { cause: error },
         );
     }
+    await pruneSourceDirectories(root, deleted);
     return {
         status: 'applied',
         batchId,

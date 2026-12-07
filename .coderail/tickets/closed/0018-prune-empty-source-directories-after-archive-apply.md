@@ -2,10 +2,11 @@
 id: "0018"
 slug: "prune-empty-source-directories-after-archive-apply"
 title: "Prune empty source directories after archive apply"
-status: "open"
+status: "closed"
 created_at: "2026-12-07T13:20:15.271Z"
-updated_at: "2026-12-07T13:20:15.271Z"
+updated_at: "2026-12-07T13:30:52.640Z"
 dependencies: []
+reason: "done"
 ---
 
 # Prune empty source directories after archive apply
@@ -14,9 +15,9 @@ After `cr archive apply` removes the source files for a batch, prune empty paren
 
 ## Tasks
 
-1. [ ] Add archive apply tests for directory cleanup
-2. [ ] Prune empty source directories after successful file removal
-3. [ ] Document directory cleanup in the archive command guide
+1. [x] Add archive apply tests for directory cleanup
+2. [x] Prune empty source directories after successful file removal
+3. [x] Document directory cleanup in the archive command guide
 
 ## Task details
 

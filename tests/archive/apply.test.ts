@@ -1,6 +1,7 @@
+import { Log } from '@log';
 import { projectIgnoreLines } from '@project';
 import { expect } from '@std/expect';
-import { dirname, join } from '@std/path';
+import { dirname, join, SEPARATOR } from '@std/path';
 
 import { applyArchive } from '../../src/archive/apply.ts';
 import {
@@ -221,10 +222,162 @@ Deno.test(
                 for (const path of [plan, artifact, first, second]) {
                     await checkMissing(root, path);
                 }
+                for (const path of [
+                    dirname(artifact),
+                    dirname(dirname(artifact)),
+                    dirname(plan),
+                    dirname(first),
+                ]) {
+                    await checkMissing(root, path);
+                }
+                for (const path of ['.coderail/plans', '.coderail/tickets']) {
+                    expect((await Deno.lstat(join(root, path))).isDirectory).toBe(true);
+                }
             },
         );
     },
 );
+
+Deno.test('apply keeps parent directories with entries and unrelated empty directories', async () => {
+    const idea = '---\ntitle: "A plan"\nstatus: "archived"\n---\n';
+    await sourceFixture(
+        { [plan]: idea, [artifact]: rawFile, [first]: sourceBytes },
+        async (root) => {
+            const ignored = '.coderail/tickets/closed/keep.local';
+            await write(root, '.coderail/tickets/.gitignore', '/closed/keep.local\n');
+
+            const emptyChild = join(dirname(artifact), 'keep-empty');
+            const unrelated = '.coderail/plans/unrelated-empty';
+            for (const path of [emptyChild, unrelated]) {
+                await Deno.mkdir(join(root, path));
+            }
+
+            await hookRemove(
+                async (path) => {
+                    if (path === join(root, first)) {
+                        await write(root, ignored, 'Ignored entry');
+                    }
+                },
+                async () => {
+                    expect(await apply(root)).toMatchObject({
+                        status: 'applied',
+                        paths: [plan, artifact, first],
+                    });
+                },
+            );
+            for (const path of [plan, artifact, first]) {
+                await checkMissing(root, path);
+            }
+            for (const path of [emptyChild, unrelated]) {
+                expect((await Deno.lstat(join(root, path))).isDirectory).toBe(true);
+            }
+            expect(await fixtureGit(root, 'check-ignore', ignored)).toBe(ignored);
+            expect(await read(root, ignored)).toBe('Ignored entry');
+        },
+    );
+});
+
+Deno.test('apply skips gone and newly populated directories without warning', async () => {
+    const idea = '---\ntitle: "A plan"\nstatus: "archived"\n---\n';
+    await sourceFixture(
+        { [plan]: idea, [artifact]: rawFile, [first]: sourceBytes },
+        async (root) => {
+            const realRemove = Deno.remove;
+            const warnings: unknown[][] = [];
+            const warn = Log.warn;
+            Log.warn = (...messages) => warnings.push(messages);
+            try {
+                await hookRemove(
+                    async (path) => {
+                        if (path === join(root, dirname(artifact)) + SEPARATOR) {
+                            await realRemove(path);
+                        }
+                        if (path === join(root, dirname(first)) + SEPARATOR) {
+                            await write(root, join(dirname(first), 'new.local'), 'New entry');
+                        }
+                    },
+                    async () => {
+                        expect(await apply(root)).toMatchObject({
+                            status: 'applied',
+                            paths: [plan, artifact, first],
+                        });
+                    },
+                );
+            } finally {
+                Log.warn = warn;
+            }
+            expect(warnings).toEqual([]);
+            await checkMissing(root, dirname(plan));
+            await checkMissing(root, first);
+            expect(await read(root, join(dirname(first), 'new.local'))).toBe('New entry');
+        },
+    );
+});
+
+Deno.test('apply warns on unexpected directory errors and continues pruning', async () => {
+    const idea = '---\ntitle: "A plan"\nstatus: "archived"\n---\n';
+    await sourceFixture(
+        { [plan]: idea, [artifact]: rawFile, [first]: sourceBytes },
+        async (root) => {
+            const warnings: unknown[][] = [];
+            const warn = Log.warn;
+            Log.warn = (...messages) => warnings.push(messages);
+            try {
+                await hookRemove(
+                    (path) => {
+                        if (path === join(root, dirname(artifact)) + SEPARATOR) {
+                            throw new Deno.errors.PermissionDenied('Simulated cleanup failure');
+                        }
+                    },
+                    async () => {
+                        expect(await apply(root)).toMatchObject({
+                            status: 'applied',
+                            paths: [plan, artifact, first],
+                        });
+                    },
+                );
+            } finally {
+                Log.warn = warn;
+            }
+            expect(warnings).toHaveLength(1);
+            expect(warnings.flat().join(' ')).toContain('Simulated cleanup failure');
+            expect(await listArchiveBatches(root, signal)).toEqual([dateBatch('batch')]);
+            for (const path of [plan, artifact, dirname(first)]) {
+                await checkMissing(root, path);
+            }
+            expect((await Deno.lstat(join(root, dirname(artifact)))).isDirectory).toBe(true);
+        },
+    );
+});
+
+Deno.test('apply skips symlinked and redirected source directories', async () => {
+    const idea = '---\ntitle: "A plan"\nstatus: "archived"\n---\n';
+    for (const replaced of [dirname(artifact), dirname(plan)]) {
+        await sourceFixture(
+            { [plan]: idea, [artifact]: rawFile, [first]: sourceBytes },
+            async (root) => {
+                const original = join(root, replaced);
+                const displaced = join(root, 'displaced');
+                await hookRemove(
+                    async (path) => {
+                        if (path === join(root, first)) {
+                            await Deno.rename(original, displaced);
+                            await Deno.symlink(displaced, original, { type: 'dir' });
+                        }
+                    },
+                    async () => {
+                        expect((await apply(root)).status).toBe('applied');
+                    },
+                );
+                expect((await Deno.lstat(original)).isSymlink).toBe(true);
+                expect((await Deno.lstat(join(root, dirname(artifact)))).isDirectory).toBe(
+                    replaced === dirname(plan),
+                );
+                await checkMissing(root, dirname(first));
+            },
+        );
+    }
+});
 
 Deno.test(
     'later batches can repeat IDs and plan paths while collisions leave existing batches and source intact',
@@ -374,14 +527,23 @@ Deno.test(
 Deno.test(
     'failed source deletion restores exact originals, removes its first archive batch and reports the failed operation',
     async () => {
+        const idea = '---\ntitle: "A plan"\nstatus: "archived"\n---\n';
         await sourceFixture(
-            { [first]: sourceBytes, [second]: ticket('0002', 'Second') },
+            {
+                [plan]: idea,
+                [artifact]: rawFile,
+                [first]: sourceBytes,
+                [second]: ticket('0002', 'Second'),
+            },
             async (root) => {
                 const index = await Deno.readFile(join(root, '.git/index'));
                 await hookRemove(
                     async (path) => {
                         if (path === join(root, second)) {
                             await checkMissing(root, first);
+                            await checkMissing(root, artifact);
+                            const parent = await Deno.lstat(join(root, dirname(artifact)));
+                            expect(parent.isDirectory).toBe(true);
                             expect(await getArchiveTip(root, signal)).toMatch(/^[0-9a-f]+$/);
                             throw Error('Simulated removal failure');
                         }
@@ -395,6 +557,8 @@ Deno.test(
                 expect(await getArchiveTip(root, signal)).toBeUndefined();
                 expect(await read(root, first)).toBe(sourceBytes);
                 expect(await read(root, second)).toBe(ticket('0002', 'Second'));
+                expect(await read(root, plan)).toBe(idea);
+                expect(await Deno.readFile(join(root, artifact))).toEqual(rawFile);
                 expect(await Deno.readFile(join(root, '.git/index'))).toEqual(index);
                 expect((await apply(root)).status).toBe('applied');
             },
