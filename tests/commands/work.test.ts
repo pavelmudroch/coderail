@@ -270,16 +270,17 @@ Deno.test('work status handles unborn, missing, unrelated, and detached comparis
 Deno.test('work help and usage errors work outside a Git repository', async () => {
     const root = await Deno.makeTempDir();
     try {
+        const startUsage = 'cr work start [--help] [--no-worktree | --yes | --no] <work-name>';
         const help = [
             { args: ['--help'], usage: '  work                 Show the current work context' },
             { args: ['work', '--help', '--bad'], usage: 'cr work [--help] [--json] [<command>]' },
             { args: ['work', '--help'], usage: 'Create a work branch in a linked worktree.' },
             { args: ['work', '-h'], usage: 'cr work [--help] [--json] [<command>]' },
-            { args: ['work', 'start', '-h'], usage: 'cr work start [--help] <work-name>' },
+            { args: ['work', 'start', '-h'], usage: startUsage },
             { args: ['work', 'merge', '-h'], usage: 'cr work merge [--help]' },
             {
                 args: ['work', '--', 'start', '--help'],
-                usage: 'cr work start [--help] <work-name>',
+                usage: startUsage,
             },
         ];
         for (const { args, usage } of help) {
