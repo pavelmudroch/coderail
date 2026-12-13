@@ -393,6 +393,7 @@ using Deno can check each TypeScript source file with:
 
 ```toml
 [[verify.rules]]
+name = "Type check"
 pattern = "src/${path:**/}${file:*}.ts"
 commands = [
     ["deno", "check", "src/${path}${file}.ts"]
@@ -412,12 +413,49 @@ cr verify -s -c
 cr verify --dry --changed
 ```
 
-`-c` or `--changed` selects pending files from Git status. Files without
-applicable commands are reported as `skipped`. Matching commands run from the
-project root, and duplicate command results are reused. Rules can also declare
-`requires` paths. A rule is skipped when its required files are missing.
-Optional `[verify]` `pre` and `post` command arrays run once around matching
-work. Place that section before rule entries.
+`-c` or `--changed` selects pending paths from Git status, including untracked
+files. Batch rules can match deleted paths and both paths of a rename. Classic
+rules check existing files, including the destination of a rename. An explicit
+path must exist even when combined with `--changed`. Rules run from the project
+root in configuration order. Each command runs across eligible files
+before the next command in the rule. Files with identical expanded arguments
+share one execution at that command position. Repeating the command at a later
+position runs it again against the checkout at that point. A failed command
+stops later commands and rules for that file. Other files continue.
+
+A rule can declare `requires` paths. When the rule starts, each matching file
+is skipped if any of its required files are missing. Optional `[verify]` `pre`
+and `post` command arrays run once around matching work. Place that section
+before rule entries.
+
+Classic and batch rules can share the same ordered list. For example, format
+each selected source file, then type-check all selected source and test files
+in one command.
+
+```toml
+[[verify.rules]]
+name = "Format"
+pattern = "src/${file:**}.ts"
+commands = [["deno", "fmt", "src/${file}.ts"]]
+
+[[verify.rules]]
+kind = "batch"
+name = "Type check"
+patterns = ["src/**/*.ts", "tests/**/*.ts"]
+commands = [["deno", "check"]]
+args_per_path = ["${@path}"]
+```
+
+Batch rules require at least one pattern and one non-empty command vector.
+For each matching file, the first matching pattern supplies captures for
+`args_per_path`. Every referenced capture must appear in every pattern.
+`${@path}` expands to the project-relative path. Each expanded value is passed
+as one argument, including when it contains spaces. The arguments are
+collected in sorted path order and appended to every command in the batch.
+
+A batch is skipped if it has no matching files or if any matching file failed
+an earlier classic check. A failed batch command stops the remaining commands
+in that batch and makes verification exit nonzero. Later rules can still run.
 
 In a managed project-local sparse worktree, `cr verify` reads the shared
 `.coderail/config`. It selects files, checks `requires` paths, and runs all
@@ -428,9 +466,15 @@ from the project checkout, recursive directory selection skips
 By default, `cr verify` shows each command before it starts and streams its
 output line by line to stderr, including preparation and cleanup. Statuses are
 printed to stdout. When files share a command, its live output appears once and
-each file gets its own status. Use `--short` to show file statuses and any
-preparation or cleanup failures. The global `--quiet` flag suppresses command
-output and keeps detailed statuses.
+each file gets its own status. A batch or an optional rule `name` enables
+grouped output in configuration order. Classic rules show one status per
+matching file. Batch rules show one aggregate status and list any paths that
+blocked the batch. Unnamed rules use labels such as `Classic rule 2` and
+`Batch rule 3`. With only unnamed classic rules, the summary shows one status
+per selected file. Files without applicable commands are reported as `skipped`.
+
+Use `--short` to show file statuses and any preparation or cleanup failures.
+The global `--quiet` flag suppresses command output and keeps detailed statuses.
 
 During implementation, prefer one summary invocation with explicit changed source
 and test paths, such as `cr verify -s ./src/main.ts ./tests/main.test.ts`, then use
@@ -442,10 +486,11 @@ After corrections, repeat relevant checks and the final aggregate verification
 before closing the ticket. A `skipped` result does not validate behavior.
 
 Add `--dry` to preview expanded commands, including preparation and cleanup,
-without executing them. Applicable files and commands are reported as `planned`;
-`--short` shows only file statuses. Required files are checked against the current
-filesystem, so rules that depend on files normally created by preparation may be
-skipped in a dry run.
+without executing them. Applicable files, batches, and commands are reported as
+`planned`. Batch plans show the matched paths and expanded commands, including
+with `--short`. Required files are checked against the current filesystem, so
+rules that depend on files normally created by preparation may be skipped in a
+dry run.
 
 ## Command help and current limitations
 

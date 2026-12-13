@@ -1,22 +1,24 @@
 import { isAbsolute, join, relative, resolve, SEPARATOR } from '@std/path';
 import { worktreeDirectory } from '@work';
 
+export type SelectedPath = { path: string; deleted: boolean };
+
 export async function selectFiles(
     root: string,
     cwd: string,
     paths: string[],
     changed: boolean,
     signal: AbortSignal,
-): Promise<string[]> {
+): Promise<SelectedPath[]> {
     root = resolve(root);
     const worktrees = join(root, worktreeDirectory);
-    const files = new Set<string>();
+    const files = new Map<string, boolean>();
     async function walk(path: string): Promise<void> {
         signal.throwIfAborted();
         const info = await Deno.lstat(path);
         signal.throwIfAborted();
         if (info.isFile) {
-            files.add(relative(root, path).split(SEPARATOR).join('/'));
+            files.set(relative(root, path).split(SEPARATOR).join('/'), false);
         } else if (info.isDirectory) {
             for await (const entry of Deno.readDir(path)) {
                 const child = join(path, entry.name);
@@ -26,15 +28,25 @@ export async function selectFiles(
             }
         }
     }
-    async function select(input: string, git = false): Promise<void> {
+    async function select(
+        input: string,
+        kind: 'explicit' | 'changed' | 'deleted' = 'explicit',
+    ): Promise<void> {
         signal.throwIfAborted();
         const path = resolve(cwd, input);
         const local = relative(root, path);
         if (isAbsolute(local) || local === '..' || local.startsWith(`..${SEPARATOR}`)) {
-            if (git) {
+            if (kind !== 'explicit') {
                 return;
             }
             throw new Error(`Path is outside the project: ${input}`);
+        }
+        const selected = local.split(SEPARATOR).join('/');
+        if (kind === 'deleted') {
+            if (!files.has(selected)) {
+                files.set(selected, true);
+            }
+            return;
         }
         let ancestor = root;
         let symlink = false;
@@ -48,9 +60,9 @@ export async function selectFiles(
             }
         }
         if (!symlink) {
-            if (git) {
+            if (kind === 'changed') {
                 if ((await Deno.lstat(path)).isFile) {
-                    files.add(local.split(SEPARATOR).join('/'));
+                    files.set(selected, false);
                 }
             } else {
                 await walk(path);
@@ -78,6 +90,8 @@ export async function selectFiles(
         };
         const worktree = (await git(['rev-parse', '--show-toplevel'], cwd)).replace(/\r?\n$/, '');
         const project = await Deno.realPath(root);
+        const projectPath = (path: string): string =>
+            resolve(root, relative(project, resolve(worktree, path)));
         const records = (
             await git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], worktree)
         ).split('\0');
@@ -89,15 +103,15 @@ export async function selectFiles(
             }
             const status = record.slice(0, 2);
             if (/[RC]/.test(status)) {
-                index++;
-            }
-            if (status.includes('D')) {
-                continue;
+                const source = records[++index];
+                if (source && status.includes('R')) {
+                    await select(projectPath(source), 'deleted');
+                }
             }
             try {
                 await select(
-                    resolve(root, relative(project, resolve(worktree, record.slice(3)))),
-                    true,
+                    projectPath(record.slice(3)),
+                    status.includes('D') ? 'deleted' : 'changed',
                 );
             } catch (error) {
                 if (!(error instanceof Deno.errors.NotFound)) {
@@ -107,5 +121,5 @@ export async function selectFiles(
         }
     }
     signal.throwIfAborted();
-    return [...files].sort();
+    return [...files.keys()].sort().map((path) => ({ path, deleted: files.get(path) === true }));
 }

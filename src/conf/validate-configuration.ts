@@ -38,12 +38,18 @@ function validateConfigurationResult(
         value: unknown,
         path: Path,
         validateItem: (item: unknown, path: Path) => void,
+        nonempty = false,
     ): void {
         if (!Array.isArray(value)) {
             report(path, 'Expected an array');
             return;
         }
-        value.forEach((item, index) => validateItem(item, [...path, index]));
+        if (nonempty && value.length === 0) {
+            report(path, 'Expected a non-empty array');
+        }
+        value.forEach((item, index) => {
+            validateItem(item, [...path, index]);
+        });
     }
 
     function verifyRule(value: unknown, path: Path): void {
@@ -51,27 +57,47 @@ function validateConfigurationResult(
             report(path, 'Expected an object');
             return;
         }
-        for (const required of ['pattern', 'commands']) {
+        const batch = 'kind' in value && value.kind === 'batch';
+        const requiredKeys = batch
+            ? ['patterns', 'commands', 'argsPerPath']
+            : ['pattern', 'commands'];
+        const allowedKeys = [...requiredKeys, 'kind', 'name', ...(batch ? [] : ['requires'])];
+        for (const required of requiredKeys) {
             if (!Object.hasOwn(value, required)) {
                 report([...path, required], `Missing required property "${required}"`);
             }
         }
         for (const [key, member] of Object.entries(value)) {
             const memberPath = [...path, key];
+            if (!allowedKeys.includes(key)) {
+                report(memberPath, 'Unknown property', 'key');
+                continue;
+            }
             switch (key) {
+                case 'kind':
+                    if (member !== 'batch') {
+                        report(memberPath, 'Expected "batch"');
+                    }
+                    break;
+                case 'name':
                 case 'pattern':
                     string(member, memberPath);
                     break;
                 case 'commands':
-                    array(member, memberPath, (command, commandPath) => {
-                        array(command, commandPath, string);
-                    });
+                    array(
+                        member,
+                        memberPath,
+                        (command, commandPath) => array(command, commandPath, string, batch),
+                        batch,
+                    );
                     break;
+                case 'patterns':
+                    array(member, memberPath, string, true);
+                    break;
+                case 'argsPerPath':
                 case 'requires':
                     array(member, memberPath, string);
                     break;
-                default:
-                    report(memberPath, 'Unknown property', 'key');
             }
         }
     }

@@ -141,6 +141,12 @@ non_interactive = false
 pattern = "*.ts"
 commands = [["deno", "check"], []]
 requires = ["deno"]
+[[verify.rules]]
+kind = "batch"
+name = "Suite"
+patterns = ["*.ts", "*.js"]
+commands = [["suite", "--"]]
+args_per_path = ["\${@path}"]
 `,
                 `log_level = "verbose"
 non_interactive = true
@@ -158,6 +164,13 @@ commands = []
                 rules: [
                     { pattern: '*.js', commands: [] },
                     { pattern: '*.ts', commands: [['deno', 'check'], []], requires: ['deno'] },
+                    {
+                        kind: 'batch',
+                        name: 'Suite',
+                        patterns: ['*.ts', '*.js'],
+                        commands: [['suite', '--']],
+                        argsPerPath: ['${@path}'],
+                    },
                 ],
             },
         });

@@ -1,11 +1,22 @@
 import type { UtilityTypes } from '@utils';
 
 export type CommandDefinition = string[];
-export type VerifyRule = {
+type ClassicVerifyRule = {
+    name?: string;
     pattern: string;
     commands: CommandDefinition[];
     requires?: string[];
 };
+
+type BatchVerifyRule = {
+    kind: 'batch';
+    name?: string;
+    patterns: string[];
+    commands: CommandDefinition[];
+    argsPerPath: string[];
+};
+
+export type VerifyRule = ClassicVerifyRule | BatchVerifyRule;
 
 export type Verify = {
     rules: VerifyRule[];

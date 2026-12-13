@@ -21,21 +21,21 @@ Deno.test('selectFiles selects recursive explicit paths safely and deterministic
         expect(
             await selectFiles(root, join(root, 'nested'), ['..', '../z'], false, signal),
         ).toEqual([
-            '..inside',
-            '.coderail/config',
-            '.gitignore',
-            '.hidden',
-            'ignored',
-            'nested/.coderail/worktrees/visible',
-            'nested/a',
-            'z',
+            { path: '..inside', deleted: false },
+            { path: '.coderail/config', deleted: false },
+            { path: '.gitignore', deleted: false },
+            { path: '.hidden', deleted: false },
+            { path: 'ignored', deleted: false },
+            { path: 'nested/.coderail/worktrees/visible', deleted: false },
+            { path: 'nested/a', deleted: false },
+            { path: 'z', deleted: false },
         ]);
         expect(
             await selectFiles(root, root, ['link', 'link/a', 'dangling'], false, signal),
         ).toEqual([]);
         expect(await selectFiles(root, root, ['..inside', 'z', 'z'], false, signal)).toEqual([
-            '..inside',
-            'z',
+            { path: '..inside', deleted: false },
+            { path: 'z', deleted: false },
         ]);
         for (const path of ['absent', '..']) {
             await expect(selectFiles(root, root, ['z', path], false, signal)).rejects.toThrow();
@@ -96,7 +96,8 @@ Deno.test('selectFiles merges Git changes within a nested project', async () => 
         await git('config', 'user.email', 'test@example.com');
         await git('config', 'user.name', 'Test');
         await Deno.mkdir(join(root, 'project/sub'), { recursive: true });
-        for (const path of ['staged', 'unstaged', 'deleted', 'source']) {
+        await Deno.mkdir(join(root, 'project/removed'));
+        for (const path of ['staged', 'unstaged', 'removed/deleted', 'source\nname']) {
             await Deno.writeTextFile(join(root, 'project', path), 'initial');
         }
         await git('add', '.');
@@ -104,8 +105,8 @@ Deno.test('selectFiles merges Git changes within a nested project', async () => 
         await Deno.writeTextFile(join(root, 'project/staged'), 'changed');
         await git('add', '.');
         await Deno.writeTextFile(join(root, 'project/unstaged'), 'changed');
-        await Deno.remove(join(root, 'project/deleted'));
-        await git('mv', 'project/source', 'project/renamed');
+        await Deno.remove(join(root, 'project/removed'), { recursive: true });
+        await git('mv', 'project/source\nname', 'project/renamed');
         for (const path of ['space name', 'line\nname', 'tab\tname', 'quote"name']) {
             await Deno.writeTextFile(join(root, 'project', path), '');
         }
@@ -115,18 +116,20 @@ Deno.test('selectFiles merges Git changes within a nested project', async () => 
             await selectFiles(
                 join(root, 'project'),
                 join(root, 'project/sub'),
-                ['../staged'],
+                ['../staged', '../renamed', '../staged'],
                 true,
                 new AbortController().signal,
             ),
         ).toEqual([
-            'line\nname',
-            'quote"name',
-            'renamed',
-            'space name',
-            'staged',
-            'tab\tname',
-            'unstaged',
+            { path: 'line\nname', deleted: false },
+            { path: 'quote"name', deleted: false },
+            { path: 'removed/deleted', deleted: true },
+            { path: 'renamed', deleted: false },
+            { path: 'source\nname', deleted: true },
+            { path: 'space name', deleted: false },
+            { path: 'staged', deleted: false },
+            { path: 'tab\tname', deleted: false },
+            { path: 'unstaged', deleted: false },
         ]);
     } finally {
         await Deno.remove(root, { recursive: true });
@@ -168,9 +171,12 @@ Deno.test('selectFiles handles controlled Git records and subprocess failures', 
             }
         };
         records =
-            'C  destination\0source\0 R destination\0source\0' +
-            '?? missing\0?? link/child\0?? directory\0 D source\0';
-        expect(await selectFiles(root, root, [], true, controller.signal)).toEqual(['destination']);
+            'C  destination\0copy-origin\0 R destination\0source\0' +
+            '?? missing\0?? link/child\0?? directory\0 D source\0?? source\0';
+        expect(await selectFiles(root, root, [], true, controller.signal)).toEqual([
+            { path: 'destination', deleted: false },
+            { path: 'source', deleted: false },
+        ]);
         const originalLstat = Deno.lstat;
         Deno.lstat = (): Promise<Deno.FileInfo> =>
             Promise.reject(new Deno.errors.PermissionDenied());

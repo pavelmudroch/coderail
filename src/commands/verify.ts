@@ -5,7 +5,12 @@ import { getManagedProjectWorktree } from '@work';
 
 import type { RunContext } from './helpers/command.ts';
 import { compileRules } from './verify/compile-rules.ts';
-import { executeCommand, type FileResult, runChecks } from './verify/run-checks.ts';
+import {
+    type CommandResult,
+    executeCommand,
+    type FileResult,
+    runChecks,
+} from './verify/run-checks.ts';
 import { selectFiles } from './verify/select-files.ts';
 
 type VerifyArguments = {
@@ -77,9 +82,12 @@ export class Verify implements Command<VerifyArguments> {
             '  cr verify [--help] [--short] [--dry] --changed [<path> ...]',
             '  cr verify [--help] [--short] [--dry] <path> [<path> ...]',
             '',
-            '  Run verifications for the specified files or directories. All paths are',
-            '  deduplicated and so the commands to run, so each file is verified only once',
-            '  and duplicate command results are reused for different files.',
+            '  Run verification rules in configuration order for the selected paths.',
+            '  Classic rules complete each command position across matching files before',
+            '  the next. Identical commands share a result within that position. A failed',
+            '  classic check stops later checks for that file.',
+            '  Batch rules run once for their matching paths, unless any of those paths',
+            '  failed a classic check. Batch rules and named rules group statuses by rule.',
             '',
             '  Commands and their live output appear on stderr. Statuses, including JSON',
             '  command/status lines, appear on stdout. --short shows summary statuses.',
@@ -89,10 +97,10 @@ export class Verify implements Command<VerifyArguments> {
             '',
             'Options:',
             '  -h, --help           Show this help message and exit.',
-            '  -s, --short          Show a short output, verified file per line with status',
-            '                       "ok", "fail", "planned", or "skipped" (no applicable commands).',
-            '  -c, --changed        Include all changed files retrieved with git for',
-            '                       verification.',
+            '  -s, --short          Show summary statuses for files and batches.',
+            '                       Statuses are "ok", "fail", "planned", or "skipped".',
+            '  -c, --changed        Select pending paths from Git status. Batch rules can',
+            '                       match deletions and both sides of renames.',
             '      --dry            Show planned commands without executing them.',
             '',
             'Arguments:',
@@ -135,8 +143,12 @@ export class Verify implements Command<VerifyArguments> {
                       onLine: (line: string) => Log.info(line),
                   }
                 : undefined;
-        const hasWork = files.some((file) =>
-            rules.some((rule) => rule.match(file)?.commands.some((command) => command.length > 0)),
+        const hasWork = files.some(({ path, deleted }) =>
+            rules.some((rule) =>
+                rule.kind === 'batch'
+                    ? rule.match(path) !== undefined
+                    : !deleted && rule.match(path)?.commands.some((command) => command.length > 0),
+            ),
         );
         const runActions = async (phase: 'pre' | 'post', signal: AbortSignal): Promise<boolean> => {
             let successful = true;
@@ -183,30 +195,42 @@ export class Verify implements Command<VerifyArguments> {
                 files,
                 rules,
                 context.signal,
-                (file) => {
-                    const status = formatStatus(file.status);
-                    Log.output(`${file.path} ${status}`);
-                    if (args.short) {
-                        return;
-                    }
-
-                    for (const command of file.commands) {
-                        const commandStatus = formatStatus(command.status);
-                        Log.output(`  ${JSON.stringify(command.command)} ${commandStatus}`);
-                        if (command.output) {
-                            Log.info(command.output);
-                        }
-                    }
-                },
                 args.dry,
                 notifications,
             );
+            if (result.rules.some((rule) => rule.kind === 'batch' || rule.name !== undefined)) {
+                for (const [index, rule] of result.rules.entries()) {
+                    if (rule.kind === 'batch') {
+                        const name = rule.name ?? `Batch rule ${index + 1}`;
+                        const blocking = rule.blockedBy.length
+                            ? ` (blocked by ${JSON.stringify(rule.blockedBy)})`
+                            : '';
+                        Log.output(`${name} ${formatStatus(rule.status)}${blocking}`);
+                        if (!args.short || args.dry) {
+                            Log.output(`  Paths ${JSON.stringify(rule.paths)}`);
+                            reportCommands(rule.commands, '  ');
+                        }
+                        continue;
+                    }
+                    if (rule.files.length === 0) {
+                        continue;
+                    }
+                    Log.output(rule.name ?? `Classic rule ${index + 1}`);
+                    for (const file of rule.files) {
+                        reportFile(file, args.short, '  ');
+                    }
+                }
+            } else {
+                for (const file of result.files) {
+                    reportFile(file, args.short);
+                }
+            }
 
             if (result.uniqueCommands === 0) {
                 Log.output('No tests found');
             }
 
-            if (result.failedFiles > 0) {
+            if (result.failedFiles > 0 || result.failedBatches > 0) {
                 Deno.exitCode = 1;
             }
         } finally {
@@ -214,6 +238,22 @@ export class Verify implements Command<VerifyArguments> {
             if (hasWork) {
                 await runActions('post', new AbortController().signal);
             }
+        }
+    }
+}
+
+function reportFile(file: FileResult, short: boolean, indent = ''): void {
+    Log.output(`${indent}${file.path} ${formatStatus(file.status)}`);
+    if (!short) {
+        reportCommands(file.commands, `${indent}  `);
+    }
+}
+
+function reportCommands(commands: CommandResult[], indent: string): void {
+    for (const command of commands) {
+        Log.output(`${indent}${JSON.stringify(command.command)} ${formatStatus(command.status)}`);
+        if (command.output) {
+            Log.info(command.output);
         }
     }
 }

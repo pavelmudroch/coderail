@@ -1,7 +1,8 @@
 import { Log } from '@log';
 import { join, parse, resolve, SEPARATOR } from '@std/path';
 
-import type { CompiledRule } from './compile-rules.ts';
+import type { CompiledBatchRule, CompiledRule } from './compile-rules.ts';
+import type { SelectedPath } from './select-files.ts';
 
 export type CommandResult = {
     command: string[];
@@ -47,28 +48,80 @@ async function isRequiredFile(path: string, signal: AbortSignal): Promise<boolea
     }
 }
 
+type ClassicResult = {
+    kind: 'classic';
+    name?: string;
+    files: FileResult[];
+};
+
+type BatchResult = {
+    kind: 'batch';
+    name?: string;
+    status: FileResult['status'];
+    paths: string[];
+    blockedBy: string[];
+    commands: CommandResult[];
+};
+
+type RuleResult = ClassicResult | BatchResult;
+
+type CheckResults = {
+    rules: RuleResult[];
+    files: FileResult[];
+    uniqueCommands: number;
+    failedFiles: number;
+    failedBatches: number;
+};
+
 export async function runChecks(
     root: string,
-    files: string[],
+    paths: SelectedPath[],
     rules: CompiledRule[],
     signal: AbortSignal,
-    report: (result: FileResult) => void,
     dry = false,
     notifications?: CommandNotifications,
-): Promise<{ uniqueCommands: number; failedFiles: number }> {
-    const cache = new Map<string, CommandResult>();
+): Promise<CheckResults> {
+    signal.throwIfAborted();
+    const files: FileResult[] = [];
+    const batchFiles = paths.map(({ path, deleted }): FileResult => {
+        Log.debug(`Checking file "${path}"`);
+        const file: FileResult = { path, status: 'skipped', commands: [] };
+        if (!deleted) {
+            files.push(file);
+        }
+        return file;
+    });
+    const results: RuleResult[] = [];
     let uniqueCommands = 0;
     let failedFiles = 0;
-    signal.throwIfAborted();
-    for (const path of files) {
-        Log.debug(`Checking file "${path}"`);
-        const result: FileResult = { path, status: 'skipped', commands: [] };
-        for (const rule of rules) {
+    let failedBatches = 0;
+    for (const rule of rules) {
+        if (rule.kind === 'batch') {
+            const result = await runBatch(root, batchFiles, rule, signal, dry, notifications);
+            results.push(result);
+            uniqueCommands += result.commands.length;
+            if (result.status === 'fail') {
+                failedBatches++;
+            }
+            continue;
+        }
+
+        const result: ClassicResult = { kind: 'classic', name: rule.name, files: [] };
+        results.push(result);
+        const eligible: { file: FileResult; row: FileResult; commands: string[][] }[] = [];
+        for (const file of files) {
             signal.throwIfAborted();
-            const expanded = rule.match(path);
+            const expanded = rule.match(file.path);
             if (!expanded) {
                 continue;
             }
+
+            const row: FileResult = { path: file.path, status: 'skipped', commands: [] };
+            result.files.push(row);
+            if (file.status === 'fail') {
+                continue;
+            }
+
             let available = true;
             for (const required of expanded.requires) {
                 if (!(await isRequiredFile(resolve(root, required), signal))) {
@@ -76,15 +129,21 @@ export async function runChecks(
                     break;
                 }
             }
-            if (!available) {
-                continue;
+            if (available) {
+                eligible.push({ file, row, commands: expanded.commands });
             }
-            for (const command of expanded.commands) {
+        }
+
+        // Every match of a compiled rule expands the same command positions.
+        for (const position of eligible[0]?.commands.keys() ?? []) {
+            const cache = new Map<string, CommandResult>();
+            for (const { file, row, commands } of eligible) {
                 signal.throwIfAborted();
-                const [executable] = command;
-                if (executable === undefined) {
+                const command = commands[position];
+                if (!command?.length || file.status === 'fail') {
                     continue;
                 }
+
                 const key = JSON.stringify(command);
                 let outcome = cache.get(key);
                 if (!outcome) {
@@ -92,23 +151,70 @@ export async function runChecks(
                     cache.set(key, outcome);
                     uniqueCommands++;
                 }
-                result.commands.push(outcome);
-                result.status = outcome.status;
+                file.commands.push(outcome);
+                file.status = outcome.status;
+                row.commands.push(outcome);
+                row.status = outcome.status;
                 if (outcome.status === 'fail') {
-                    break;
+                    failedFiles++;
                 }
             }
-            if (result.status === 'fail') {
-                break;
-            }
         }
-        signal.throwIfAborted();
-        if (result.status === 'fail') {
-            failedFiles++;
-        }
-        report(result);
     }
-    return { uniqueCommands, failedFiles };
+    signal.throwIfAborted();
+    return { rules: results, files, uniqueCommands, failedFiles, failedBatches };
+}
+
+async function runBatch(
+    root: string,
+    files: FileResult[],
+    rule: CompiledBatchRule,
+    signal: AbortSignal,
+    dry: boolean,
+    notifications?: CommandNotifications,
+): Promise<BatchResult> {
+    const result: BatchResult = {
+        kind: 'batch',
+        name: rule.name,
+        status: 'skipped',
+        paths: [],
+        blockedBy: [],
+        commands: [],
+    };
+    const groups: string[][] = [];
+    for (const file of files) {
+        signal.throwIfAborted();
+        const args = rule.match(file.path);
+        if (!args) {
+            continue;
+        }
+        result.paths.push(file.path);
+        if (file.status === 'fail') {
+            result.blockedBy.push(file.path);
+        }
+        groups.push(args);
+    }
+
+    if (result.paths.length === 0 || result.blockedBy.length > 0) {
+        return result;
+    }
+
+    const suffix = groups.flat();
+    for (const command of rule.commands) {
+        const outcome = await executeCommand(
+            root,
+            [...command, ...suffix],
+            signal,
+            dry,
+            notifications,
+        );
+        result.commands.push(outcome);
+        result.status = outcome.status;
+        if (outcome.status === 'fail') {
+            break;
+        }
+    }
+    return result;
 }
 
 export async function executeCommand(

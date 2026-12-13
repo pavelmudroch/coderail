@@ -57,7 +57,7 @@ Deno.test('compileRules captures greedily with backtracking and expands each arg
             commands: [['${first}', '${second}']],
         },
     ]);
-    expect(greedy?.match('a-b-c.ts')?.commands).toEqual([['a-b', 'c']]);
+    expect(greedy?.match('a-b-c.ts')).toEqual({ commands: [['a-b', 'c']], requires: [] });
     const [once] = compileRules([
         {
             pattern: '${value:*}',
@@ -75,14 +75,14 @@ Deno.test('compileRules captures greedily with backtracking and expands each arg
             commands: [['${a}', '${b}', '${c}']],
         },
     ]);
-    expect(chained?.match('a/b/c')?.commands).toEqual([['a', 'b', 'c']]);
-    expect(chained?.match('a/c')?.commands).toEqual([['a', '', 'c']]);
+    expect(chained?.match('a/b/c')).toEqual({ commands: [['a', 'b', 'c']], requires: [] });
+    expect(chained?.match('a/c')).toEqual({ commands: [['a', '', 'c']], requires: [] });
     const [unicode] = compileRules([{ pattern: '${_name1:?}', commands: [['${_name1}']] }]);
-    expect(unicode?.match('😀')?.commands).toEqual([['😀']]);
+    expect(unicode?.match('😀')).toEqual({ commands: [['😀']], requires: [] });
     expect(unicode?.match('ab')).toBeUndefined();
     const [rootCapture] = compileRules([{ pattern: '${path:**}/x', commands: [['${path}']] }]);
-    expect(rootCapture?.match('x')?.commands).toEqual([['']]);
-    expect(rootCapture?.match('a/b/x')?.commands).toEqual([['a/b']]);
+    expect(rootCapture?.match('x')).toEqual({ commands: [['']], requires: [] });
+    expect(rootCapture?.match('a/b/x')).toEqual({ commands: [['a/b']], requires: [] });
 });
 
 Deno.test('compileRules validates every capture and reference before matching', () => {
@@ -112,14 +112,44 @@ Deno.test('compileRules validates every capture and reference before matching', 
 
 Deno.test('compileRules preserves rule order, argument boundaries, and empty command lists', () => {
     const rules = compileRules([
-        { pattern: '*', commands: [['first', 'two words', '']] },
+        { name: 'First check', pattern: '*', commands: [['first', 'two words', '']] },
         { pattern: '*', commands: [] },
         { pattern: '*', commands: [[], ['last'], []] },
     ]);
+    expect(rules.map((rule) => rule.name)).toEqual(['First check', undefined, undefined]);
     expect(rules.map((rule) => rule.match('x'))).toEqual([
         { commands: [['first', 'two words', '']], requires: [] },
         { commands: [], requires: [] },
         { commands: [['last']], requires: [] },
     ]);
     expect(compileRules([])).toEqual([]);
+});
+
+Deno.test('compileRules expands batch arguments using the first matching pattern', () => {
+    const [rule] = compileRules([
+        {
+            kind: 'batch',
+            name: 'Suite',
+            patterns: ['src/${path:**}.ts', '${path:**}'],
+            commands: [['suite', '--']],
+            argsPerPath: ['${@path}', 'module=${path}', ''],
+        },
+    ]);
+    expect(rule?.kind).toBe('batch');
+    expect(rule?.match('src/two words.ts')).toEqual(['src/two words.ts', 'module=two words', '']);
+    expect(rule?.match('notes.md')).toEqual(['notes.md', 'module=notes.md', '']);
+
+    expect(() =>
+        compileRules([
+            {
+                kind: 'batch',
+                patterns: ['${path:**}', 'src/**'],
+                commands: [['suite']],
+                argsPerPath: ['${path}'],
+            },
+        ]),
+    ).toThrow('Rule 0: undefined reference ${path}');
+    expect(() => compileRules([{ pattern: '*', commands: [['check', '${@path}']] }])).toThrow(
+        'Rule 0: undefined reference ${@path}',
+    );
 });
