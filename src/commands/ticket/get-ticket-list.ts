@@ -28,7 +28,9 @@ interface ClosedDuplicateTicketListItem extends Omit<OpenOrActiveTicketListItem,
 }
 
 export type TicketListItem =
-    OpenOrActiveTicketListItem | ClosedNotDuplicateTicketListItem | ClosedDuplicateTicketListItem;
+    | OpenOrActiveTicketListItem
+    | ClosedNotDuplicateTicketListItem
+    | ClosedDuplicateTicketListItem;
 
 export async function getTicketList(cwd: string = Deno.cwd()): Promise<TicketListItem[]> {
     const directory = join(cwd, Path.CODERAIL_DIR, Path.TICKETS_DIR);

@@ -186,31 +186,28 @@ Deno.test('wget download failures never execute the bootstrap', async () => {
     }
 });
 
-Deno.test(
-    'healthy installations delegate once and never bootstrap on upgrade failure',
-    async () => {
-        await fixture(async (_root, env) => {
-            const bin = join(env.CODERAIL_INSTALL_ROOT ?? '', 'bin');
-            await Deno.mkdir(bin, { recursive: true });
-            const libexec = join(env.CODERAIL_INSTALL_ROOT ?? '', 'libexec');
-            await Deno.mkdir(libexec);
-            await Deno.writeTextFile(
-                join(libexec, 'cr-1.2.3'),
-                '#!/bin/sh\necho "$*" >> "$CLI_LOG"\n[ "$1" = --version ] && { echo "Coderail version 1.2.3"; exit 0; }\nexit 23\n',
-                { mode: 0o755 },
-            );
-            await Deno.symlink('../libexec/cr-1.2.3', join(bin, 'cr'));
-            const result = await install(env);
-            expect(result.code).toBe(23);
-            expect(new TextDecoder().decode(result.stdout)).toContain(
-                'Updating existing installation to the latest stable release...',
-            );
-            expect(new TextDecoder().decode(result.stdout)).not.toContain('Installation complete:');
-            expect(await read(env.CLI_LOG ?? '')).toBe('--version\nupgrade --version latest\n');
-            expect(await read(env.LOG ?? '')).toBe('');
-        });
-    },
-);
+Deno.test('healthy installations delegate once and never bootstrap on upgrade failure', async () => {
+    await fixture(async (_root, env) => {
+        const bin = join(env.CODERAIL_INSTALL_ROOT ?? '', 'bin');
+        await Deno.mkdir(bin, { recursive: true });
+        const libexec = join(env.CODERAIL_INSTALL_ROOT ?? '', 'libexec');
+        await Deno.mkdir(libexec);
+        await Deno.writeTextFile(
+            join(libexec, 'cr-1.2.3'),
+            '#!/bin/sh\necho "$*" >> "$CLI_LOG"\n[ "$1" = --version ] && { echo "Coderail version 1.2.3"; exit 0; }\nexit 23\n',
+            { mode: 0o755 },
+        );
+        await Deno.symlink('../libexec/cr-1.2.3', join(bin, 'cr'));
+        const result = await install(env);
+        expect(result.code).toBe(23);
+        expect(new TextDecoder().decode(result.stdout)).toContain(
+            'Updating existing installation to the latest stable release...',
+        );
+        expect(new TextDecoder().decode(result.stdout)).not.toContain('Installation complete:');
+        expect(await read(env.CLI_LOG ?? '')).toBe('--version\nupgrade --version latest\n');
+        expect(await read(env.LOG ?? '')).toBe('');
+    });
+});
 
 Deno.test('installer rejects invalid latest and unsupported hosts before execution', async () => {
     for (const overrides of [

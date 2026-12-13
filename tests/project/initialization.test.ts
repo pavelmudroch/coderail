@@ -59,119 +59,109 @@ Deno.test('initialization helpers cancel before I/O and after pending reads', as
     }
 });
 
-Deno.test(
-    'shared initialization preserves configurations and repairs ignore rules idempotently',
-    async () => {
-        const root = await Deno.makeTempDir();
-        const marker = join(root, '.coderail');
-        const signal = new AbortController().signal;
-        const config = join(marker, 'config');
-        const ignore = join(marker, '.gitignore');
-        try {
-            await Deno.mkdir(marker);
-            await ProjectInitialization.ensureConfig(root, signal);
-            expect(await Deno.readTextFile(config)).toContain('# Coderail configuration file');
-            await Deno.writeTextFile(config, 'custom config');
-            await ProjectInitialization.ensureConfig(root, signal);
-            expect(await Deno.readTextFile(config)).toBe('custom config');
-            await Deno.remove(config);
-            await Deno.mkdir(config);
-            await expect(ProjectInitialization.ensureConfig(root, signal)).rejects.toThrow(
-                'Expected',
-            );
-            await Deno.remove(config);
-            await Deno.symlink(join(marker, 'absent'), config);
-            await ProjectInitialization.ensureConfig(root, signal);
-            expect((await Deno.lstat(config)).isSymlink).toBe(true);
-            for (const original of [
-                '',
-                '# custom',
-                '*\n!config\n',
-                '*\r\n' + projectIgnoreLines.slice(1).join('\r\n'),
-            ]) {
-                await Deno.writeTextFile(ignore, original);
-                await ProjectInitialization.ensureIgnoreRules(root, signal);
-                const repaired = await Deno.readTextFile(ignore);
-                expect(repaired.startsWith('*\n') || repaired.startsWith('*\r\n')).toBe(true);
-                expect(
-                    installedIgnoreLines.every((line) => repaired.split(/\r?\n/).includes(line)),
-                ).toBe(true);
-                expect(repaired).toContain(original);
-                const before = await Deno.stat(ignore);
-                await ProjectInitialization.ensureIgnoreRules(root, signal);
-                expect(await Deno.stat(ignore)).toEqual(before);
-                expect(await Deno.readTextFile(ignore)).toBe(repaired);
-            }
-            await Deno.remove(ignore);
-            await Deno.mkdir(ignore);
-            await expect(ProjectInitialization.ensureIgnoreRules(root, signal)).rejects.toThrow();
-        } finally {
-            await Deno.remove(root, { recursive: true });
+Deno.test('shared initialization preserves configurations and repairs ignore rules idempotently', async () => {
+    const root = await Deno.makeTempDir();
+    const marker = join(root, '.coderail');
+    const signal = new AbortController().signal;
+    const config = join(marker, 'config');
+    const ignore = join(marker, '.gitignore');
+    try {
+        await Deno.mkdir(marker);
+        await ProjectInitialization.ensureConfig(root, signal);
+        expect(await Deno.readTextFile(config)).toContain('# Coderail configuration file');
+        await Deno.writeTextFile(config, 'custom config');
+        await ProjectInitialization.ensureConfig(root, signal);
+        expect(await Deno.readTextFile(config)).toBe('custom config');
+        await Deno.remove(config);
+        await Deno.mkdir(config);
+        await expect(ProjectInitialization.ensureConfig(root, signal)).rejects.toThrow('Expected');
+        await Deno.remove(config);
+        await Deno.symlink(join(marker, 'absent'), config);
+        await ProjectInitialization.ensureConfig(root, signal);
+        expect((await Deno.lstat(config)).isSymlink).toBe(true);
+        for (const original of [
+            '',
+            '# custom',
+            '*\n!config\n',
+            '*\r\n' + projectIgnoreLines.slice(1).join('\r\n'),
+        ]) {
+            await Deno.writeTextFile(ignore, original);
+            await ProjectInitialization.ensureIgnoreRules(root, signal);
+            const repaired = await Deno.readTextFile(ignore);
+            expect(repaired.startsWith('*\n') || repaired.startsWith('*\r\n')).toBe(true);
+            expect(
+                installedIgnoreLines.every((line) => repaired.split(/\r?\n/).includes(line)),
+            ).toBe(true);
+            expect(repaired).toContain(original);
+            const before = await Deno.stat(ignore);
+            await ProjectInitialization.ensureIgnoreRules(root, signal);
+            expect(await Deno.stat(ignore)).toEqual(before);
+            expect(await Deno.readTextFile(ignore)).toBe(repaired);
         }
-    },
-);
+        await Deno.remove(ignore);
+        await Deno.mkdir(ignore);
+        await expect(ProjectInitialization.ensureIgnoreRules(root, signal)).rejects.toThrow();
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
 
-Deno.test(
-    'guarded initialization checks opened destinations and handles short writes',
-    async () => {
-        const root = await Deno.makeTempDir();
-        const open = Deno.open;
-        const signal = new AbortController().signal;
-        const marker = join(root, '.coderail');
-        const path = join(marker, '.gitignore');
-        try {
-            await Deno.mkdir(marker);
-            for (const change of ['content', 'replacement', 'symlink', 'cancel', 'none']) {
-                await Deno.writeTextFile(path, '# original');
-                const controller = new AbortController();
-                Deno.open = async (...args) => {
-                    const file = await open(...args);
-                    if (change === 'content') {
-                        await Deno.writeTextFile(path, 'changed after opening');
-                    } else if (change === 'replacement' || change === 'symlink') {
-                        await Deno.rename(path, `${path}.old`);
-                        if (change === 'symlink') {
-                            await Deno.symlink(`${path}.old`, path);
-                        } else {
-                            await Deno.writeTextFile(path, '# original');
-                        }
-                    } else if (change === 'cancel') {
-                        controller.abort(new Error('cancelled after opening'));
+Deno.test('guarded initialization checks opened destinations and handles short writes', async () => {
+    const root = await Deno.makeTempDir();
+    const open = Deno.open;
+    const signal = new AbortController().signal;
+    const marker = join(root, '.coderail');
+    const path = join(marker, '.gitignore');
+    try {
+        await Deno.mkdir(marker);
+        for (const change of ['content', 'replacement', 'symlink', 'cancel', 'none']) {
+            await Deno.writeTextFile(path, '# original');
+            const controller = new AbortController();
+            Deno.open = async (...args) => {
+                const file = await open(...args);
+                if (change === 'content') {
+                    await Deno.writeTextFile(path, 'changed after opening');
+                } else if (change === 'replacement' || change === 'symlink') {
+                    await Deno.rename(path, `${path}.old`);
+                    if (change === 'symlink') {
+                        await Deno.symlink(`${path}.old`, path);
                     } else {
-                        const write = file.writeSync.bind(file);
-                        file.writeSync = (bytes) => write(bytes.subarray(0, 3));
+                        await Deno.writeTextFile(path, '# original');
                     }
-                    return file;
-                };
-                const result = ProjectInitialization.ensureIgnoreRules(root, controller.signal, {
-                    original: '# original',
-                });
-                if (change === 'none') {
-                    await result;
-                    expect(await Deno.readTextFile(path)).toContain('!tickets/**');
+                } else if (change === 'cancel') {
+                    controller.abort(new Error('cancelled after opening'));
                 } else {
-                    await expect(result).rejects.toThrow(
-                        change === 'cancel' ? 'cancelled' : 'changed',
-                    );
-                    expect(await Deno.readTextFile(path)).toBe(
-                        change === 'content' ? 'changed after opening' : '# original',
-                    );
+                    const write = file.writeSync.bind(file);
+                    file.writeSync = (bytes) => write(bytes.subarray(0, 3));
                 }
-                Deno.open = open;
-                await Deno.remove(path);
+                return file;
+            };
+            const result = ProjectInitialization.ensureIgnoreRules(root, controller.signal, {
+                original: '# original',
+            });
+            if (change === 'none') {
+                await result;
+                expect(await Deno.readTextFile(path)).toContain('!tickets/**');
+            } else {
+                await expect(result).rejects.toThrow(change === 'cancel' ? 'cancelled' : 'changed');
+                expect(await Deno.readTextFile(path)).toBe(
+                    change === 'content' ? 'changed after opening' : '# original',
+                );
             }
-            await ProjectInitialization.ensureConfig(root, signal, { original: undefined });
-            expect(await Deno.readTextFile(join(marker, 'config'))).toContain(
-                '# Coderail configuration',
-            );
-            await ProjectInitialization.ensureIgnoreRules(root, signal, { original: undefined });
-            expect(await Deno.readTextFile(path)).toBe(installedIgnoreLines.join('\n') + '\n');
-        } finally {
             Deno.open = open;
-            await Deno.remove(root, { recursive: true });
+            await Deno.remove(path);
         }
-    },
-);
+        await ProjectInitialization.ensureConfig(root, signal, { original: undefined });
+        expect(await Deno.readTextFile(join(marker, 'config'))).toContain(
+            '# Coderail configuration',
+        );
+        await ProjectInitialization.ensureIgnoreRules(root, signal, { original: undefined });
+        expect(await Deno.readTextFile(path)).toBe(installedIgnoreLines.join('\n') + '\n');
+    } finally {
+        Deno.open = open;
+        await Deno.remove(root, { recursive: true });
+    }
+});
 
 Deno.test('initialize owns base setup and rejects cancellation before writes', async () => {
     const root = await Deno.makeTempDir();
@@ -233,35 +223,32 @@ Deno.test('preview plans missing base files without creating a project', async (
     }
 });
 
-Deno.test(
-    'preview preserves existing base files and validates a blocked base directory',
-    async () => {
-        const root = await Deno.makeTempDir();
-        const options = {
-            installRoot: root,
-            projectRoot: root,
-            names: [],
-            mode: 'preview' as const,
-            overwrite: 'error' as const,
-            signal: new AbortController().signal,
-        };
-        try {
-            const marker = join(root, '.coderail');
-            await Deno.writeTextFile(marker, 'blocked');
-            await expect(ProjectInitialization.initialize(options)).rejects.toThrow('Expected');
-            await Deno.remove(marker);
-            await Deno.mkdir(marker);
-            await Deno.writeTextFile(join(marker, 'config'), 'no_color = true');
-            await Deno.writeTextFile(join(marker, '.gitignore'), '# custom');
-            const report = await ProjectInitialization.initialize(options);
-            expect(report.actions).toEqual([{ kind: 'copy', path: join(marker, '.gitignore') }]);
-            expect(await Deno.readTextFile(join(marker, 'config'))).toBe('no_color = true');
-            expect(await Deno.readTextFile(join(marker, '.gitignore'))).toBe('# custom');
-        } finally {
-            await Deno.remove(root, { recursive: true });
-        }
-    },
-);
+Deno.test('preview preserves existing base files and validates a blocked base directory', async () => {
+    const root = await Deno.makeTempDir();
+    const options = {
+        installRoot: root,
+        projectRoot: root,
+        names: [],
+        mode: 'preview' as const,
+        overwrite: 'error' as const,
+        signal: new AbortController().signal,
+    };
+    try {
+        const marker = join(root, '.coderail');
+        await Deno.writeTextFile(marker, 'blocked');
+        await expect(ProjectInitialization.initialize(options)).rejects.toThrow('Expected');
+        await Deno.remove(marker);
+        await Deno.mkdir(marker);
+        await Deno.writeTextFile(join(marker, 'config'), 'no_color = true');
+        await Deno.writeTextFile(join(marker, '.gitignore'), '# custom');
+        const report = await ProjectInitialization.initialize(options);
+        expect(report.actions).toEqual([{ kind: 'copy', path: join(marker, '.gitignore') }]);
+        expect(await Deno.readTextFile(join(marker, 'config'))).toBe('no_color = true');
+        expect(await Deno.readTextFile(join(marker, '.gitignore'))).toBe('# custom');
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
 
 Deno.test('initialization installs local attributes and preserves existing rules and bytes', async () => {
     const root = await Deno.makeTempDir();

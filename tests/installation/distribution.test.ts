@@ -207,66 +207,60 @@ async function fixture(
     return { fetcher, calls, release: selected, assets };
 }
 
-Deno.test(
-    'release selectors use semantic stable ordering, including explicit downgrades',
-    async () => {
-        const releases = [
-            release('v1.9.0', 1),
-            release('v2.9.9', 2),
-            release('v2.10.0', 3),
-            release('v2.10.1-rc.1', 4),
-            { ...release('v9.0.0', 5), prerelease: true },
-            { ...release('v8.0.0', 6), draft: true },
-        ];
-        for (const [selector, version] of [
-            ['2', '2.10.0'],
-            ['v2', '2.10.0'],
-            ['2.9', '2.9.9'],
-            ['v2.9', '2.9.9'],
-            ['1.9.0', '1.9.0'],
-            ['v1.9.0', '1.9.0'],
-        ]) {
-            const f = await fixture({ releases });
-            const resolved = await resolveRelease({ version: selector }, target, f.fetcher);
-            expect(resolved.version).toBe(version);
-            expect(resolved.commit).toBe(commit);
-            expect(resolved.archive.name).toBe(name);
-        }
-    },
-);
+Deno.test('release selectors use semantic stable ordering, including explicit downgrades', async () => {
+    const releases = [
+        release('v1.9.0', 1),
+        release('v2.9.9', 2),
+        release('v2.10.0', 3),
+        release('v2.10.1-rc.1', 4),
+        { ...release('v9.0.0', 5), prerelease: true },
+        { ...release('v8.0.0', 6), draft: true },
+    ];
+    for (const [selector, version] of [
+        ['2', '2.10.0'],
+        ['v2', '2.10.0'],
+        ['2.9', '2.9.9'],
+        ['v2.9', '2.9.9'],
+        ['1.9.0', '1.9.0'],
+        ['v1.9.0', '1.9.0'],
+    ]) {
+        const f = await fixture({ releases });
+        const resolved = await resolveRelease({ version: selector }, target, f.fetcher);
+        expect(resolved.version).toBe(version);
+        expect(resolved.commit).toBe(commit);
+        expect(resolved.archive.name).toBe(name);
+    }
+});
 
-Deno.test(
-    'latest uses the designated stable release and stays pinned when designation changes',
-    async () => {
-        for (const version of [undefined, 'latest']) {
-            const f = await fixture({
-                releases: [release('v2.10.0', 1), release('v9.0.0', 2)],
-            });
-            let latest = f.release;
-            const fetcher: typeof fetch = (input, init) => {
-                if (String(input).endsWith('/releases/latest')) {
-                    f.calls.push(String(input));
-                    return Promise.resolve(Response.json(latest));
-                }
-                return f.fetcher(input, init);
-            };
-            const resolved = await resolveRelease({ version }, target, fetcher);
-            latest = release('v9.0.0', 2);
-            await withStagedDistribution(
-                resolved,
-                (stage) => {
-                    expect(stage.build.version).toBe('2.10.0');
-                    return Promise.resolve();
-                },
-                fetcher,
-            );
-            expect(f.calls.filter((url) => url.endsWith('/releases/latest')).length).toBe(1);
-            expect(f.calls.some((url) => url.includes('/releases?'))).toBe(false);
-            expect(f.calls.some((url) => url.endsWith('/releases/tags/v2.10.0'))).toBe(true);
-            expect(f.calls.some((url) => url.includes('/releases/1/assets?'))).toBe(true);
-        }
-    },
-);
+Deno.test('latest uses the designated stable release and stays pinned when designation changes', async () => {
+    for (const version of [undefined, 'latest']) {
+        const f = await fixture({
+            releases: [release('v2.10.0', 1), release('v9.0.0', 2)],
+        });
+        let latest = f.release;
+        const fetcher: typeof fetch = (input, init) => {
+            if (String(input).endsWith('/releases/latest')) {
+                f.calls.push(String(input));
+                return Promise.resolve(Response.json(latest));
+            }
+            return f.fetcher(input, init);
+        };
+        const resolved = await resolveRelease({ version }, target, fetcher);
+        latest = release('v9.0.0', 2);
+        await withStagedDistribution(
+            resolved,
+            (stage) => {
+                expect(stage.build.version).toBe('2.10.0');
+                return Promise.resolve();
+            },
+            fetcher,
+        );
+        expect(f.calls.filter((url) => url.endsWith('/releases/latest')).length).toBe(1);
+        expect(f.calls.some((url) => url.includes('/releases?'))).toBe(false);
+        expect(f.calls.some((url) => url.endsWith('/releases/tags/v2.10.0'))).toBe(true);
+        expect(f.calls.some((url) => url.includes('/releases/1/assets?'))).toBe(true);
+    }
+});
 
 Deno.test('latest rejects invalid publications and request failures without fallback', async () => {
     for (const invalid of [
@@ -410,46 +404,41 @@ Deno.test('canary pins commit and all six platforms stage and clean up', async (
     }
 });
 
-Deno.test(
-    'resolution rejects unsupported targets, missing and malformed publications',
-    async () => {
-        const f = await fixture();
-        expect(() => targetTriple('freebsd', 'x86_64')).toThrow();
-        expect(() => targetTriple('linux', 'riscv64')).toThrow();
-        await expect(resolveRelease({}, 'bad', f.fetcher)).rejects.toThrow();
-        for (const releases of [[], [release('v1.0.0-rc')], [release('v1.0.0')]]) {
-            const missing = await fixture({ releases });
-            await expect(
-                resolveRelease({ version: '3' }, target, missing.fetcher),
-            ).rejects.toThrow();
-        }
-        for (const mutate of [
-            (f: Awaited<ReturnType<typeof fixture>>): void => {
-                f.assets.pop();
-            },
-            (f: Awaited<ReturnType<typeof fixture>>): void => {
-                f.assets.push({ ...f.assets[0] });
-            },
-            (f: Awaited<ReturnType<typeof fixture>>): void => {
-                (f.assets[0] as Record<string, unknown>).state = 'new';
-            },
-            (f: Awaited<ReturnType<typeof fixture>>): void => {
-                f.release.target_commitish = 'main';
-            },
-        ]) {
-            const invalid = await fixture();
-            mutate(invalid);
-            await expect(resolveRelease({}, target, invalid.fetcher)).rejects.toThrow();
-        }
-        for (const fetcher of [
-            (() => Promise.reject(new Error('offline'))) as typeof fetch,
-            (() => Promise.resolve(new Response('missing', { status: 404 }))) as typeof fetch,
-            (() => Promise.resolve(Response.json({}))) as typeof fetch,
-        ]) {
-            await expect(resolveRelease({}, target, fetcher)).rejects.toThrow();
-        }
-    },
-);
+Deno.test('resolution rejects unsupported targets, missing and malformed publications', async () => {
+    const f = await fixture();
+    expect(() => targetTriple('freebsd', 'x86_64')).toThrow();
+    expect(() => targetTriple('linux', 'riscv64')).toThrow();
+    await expect(resolveRelease({}, 'bad', f.fetcher)).rejects.toThrow();
+    for (const releases of [[], [release('v1.0.0-rc')], [release('v1.0.0')]]) {
+        const missing = await fixture({ releases });
+        await expect(resolveRelease({ version: '3' }, target, missing.fetcher)).rejects.toThrow();
+    }
+    for (const mutate of [
+        (f: Awaited<ReturnType<typeof fixture>>): void => {
+            f.assets.pop();
+        },
+        (f: Awaited<ReturnType<typeof fixture>>): void => {
+            f.assets.push({ ...f.assets[0] });
+        },
+        (f: Awaited<ReturnType<typeof fixture>>): void => {
+            (f.assets[0] as Record<string, unknown>).state = 'new';
+        },
+        (f: Awaited<ReturnType<typeof fixture>>): void => {
+            f.release.target_commitish = 'main';
+        },
+    ]) {
+        const invalid = await fixture();
+        mutate(invalid);
+        await expect(resolveRelease({}, target, invalid.fetcher)).rejects.toThrow();
+    }
+    for (const fetcher of [
+        (() => Promise.reject(new Error('offline'))) as typeof fetch,
+        (() => Promise.resolve(new Response('missing', { status: 404 }))) as typeof fetch,
+        (() => Promise.resolve(Response.json({}))) as typeof fetch,
+    ]) {
+        await expect(resolveRelease({}, target, fetcher)).rejects.toThrow();
+    }
+});
 
 Deno.test('optional resource roots stage and plan empty incoming sets', async () => {
     for (const instructions of ['files', 'empty', 'missing']) {
@@ -515,293 +504,281 @@ Deno.test('optional resource roots stage and plan empty incoming sets', async ()
     }
 });
 
-Deno.test(
-    'package failures preserve installation and remove staging, including callback failures',
-    async () => {
-        const installed = await Deno.makeTempDir();
-        await Deno.writeTextFile(join(installed, 'cr'), 'installed');
-        try {
-            const badEntries = [
-                [],
-                entries().slice(1),
-                entries().filter((e) => e.name !== 'build.json'),
-                entries('3.0.0'),
-                entries().map((e) =>
-                    e.name === 'cr' ? { ...e, data: encoder.encode('bad executable') } : e,
+Deno.test('package failures preserve installation and remove staging, including callback failures', async () => {
+    const installed = await Deno.makeTempDir();
+    await Deno.writeTextFile(join(installed, 'cr'), 'installed');
+    try {
+        const badEntries = [
+            [],
+            entries().slice(1),
+            entries().filter((e) => e.name !== 'build.json'),
+            entries('3.0.0'),
+            entries().map((e) =>
+                e.name === 'cr' ? { ...e, data: encoder.encode('bad executable') } : e,
+            ),
+            entries().map((e) =>
+                e.name === 'build.json' ? { ...e, data: encoder.encode('{}') } : e,
+            ),
+            entries().map((e) =>
+                e.name === 'build.json' ? { ...e, data: encoder.encode('{') } : e,
+            ),
+            entries().map((e) =>
+                e.name.startsWith('instructions') ? { ...e, data: new Uint8Array() } : e,
+            ),
+        ];
+        for (const path of [
+            '../escape',
+            '/absolute',
+            'C:/absolute',
+            'instructions/../escape',
+            'instructions\\escape',
+            'templates/a:stream',
+            'templates/NUL.txt',
+            'templates/a.',
+            'templates/a//b',
+            'templates/./b',
+            'templates/\0x',
+            'assets/a',
+            'templates/é',
+        ]) {
+            badEntries.push([
+                ...entries(),
+                {
+                    name: path,
+                    data: encoder.encode('bad'),
+                },
+            ]);
+        }
+        for (const root of ['instructions', 'templates']) {
+            badEntries.push(
+                entries().map((entry) =>
+                    entry.name.startsWith(`${root}/`)
+                        ? { ...entry, data: new Uint8Array() }
+                        : entry,
                 ),
-                entries().map((e) =>
-                    e.name === 'build.json' ? { ...e, data: encoder.encode('{}') } : e,
-                ),
-                entries().map((e) =>
-                    e.name === 'build.json' ? { ...e, data: encoder.encode('{') } : e,
-                ),
-                entries().map((e) =>
-                    e.name.startsWith('instructions') ? { ...e, data: new Uint8Array() } : e,
-                ),
-            ];
-            for (const path of [
-                '../escape',
-                '/absolute',
-                'C:/absolute',
-                'instructions/../escape',
-                'instructions\\escape',
-                'templates/a:stream',
-                'templates/NUL.txt',
-                'templates/a.',
-                'templates/a//b',
-                'templates/./b',
-                'templates/\0x',
-                'assets/a',
-                'templates/é',
-            ]) {
+            );
+            for (const mode of [0o100644, 0o120777, 0o020644]) {
                 badEntries.push([
-                    ...entries(),
-                    {
-                        name: path,
-                        data: encoder.encode('bad'),
-                    },
+                    ...entries().filter((entry) => !entry.name.startsWith(`${root}/`)),
+                    { name: root, data: encoder.encode('invalid root'), mode },
                 ]);
             }
-            for (const root of ['instructions', 'templates']) {
-                badEntries.push(
-                    entries().map((entry) =>
-                        entry.name.startsWith(`${root}/`)
-                            ? { ...entry, data: new Uint8Array() }
-                            : entry,
-                    ),
-                );
-                for (const mode of [0o100644, 0o120777, 0o020644]) {
-                    badEntries.push([
-                        ...entries().filter((entry) => !entry.name.startsWith(`${root}/`)),
-                        { name: root, data: encoder.encode('invalid root'), mode },
-                    ]);
-                }
-            }
-            for (const extra of [
-                { name: 'cr', data: executable() },
-                { name: 'templates/DEFAULT.md', data: encoder.encode('collision') },
-                {
-                    name: 'templates/default.md/child',
-                    data: encoder.encode('collision'),
-                },
-                {
-                    name: 'templates/link',
-                    data: encoder.encode('../../escape'),
-                    mode: 0o120777,
-                },
-            ]) {
-                badEntries.push([...entries(), extra]);
-            }
-            for (const fixtureEntries of badEntries) {
-                const f = await fixture({ entries: fixtureEntries });
-                const resolved = await resolveRelease({}, target, f.fetcher);
-                await expect(
-                    withStagedDistribution(resolved, () => Promise.resolve(), f.fetcher),
-                ).rejects.toThrow();
-            }
-            for (const options of [
-                { archive: new Uint8Array([1, 2, 3]) },
-                {
-                    checksum: `${'0'.repeat(64)}  ${name}\n`,
-                },
-                { checksum: 'invalid' },
-            ]) {
-                const f = await fixture(options);
-                const resolved = await resolveRelease({}, target, f.fetcher);
-                await expect(
-                    withStagedDistribution(resolved, () => Promise.resolve(), f.fetcher),
-                ).rejects.toThrow();
-            }
-            const f = await fixture();
+        }
+        for (const extra of [
+            { name: 'cr', data: executable() },
+            { name: 'templates/DEFAULT.md', data: encoder.encode('collision') },
+            {
+                name: 'templates/default.md/child',
+                data: encoder.encode('collision'),
+            },
+            {
+                name: 'templates/link',
+                data: encoder.encode('../../escape'),
+                mode: 0o120777,
+            },
+        ]) {
+            badEntries.push([...entries(), extra]);
+        }
+        for (const fixtureEntries of badEntries) {
+            const f = await fixture({ entries: fixtureEntries });
             const resolved = await resolveRelease({}, target, f.fetcher);
-            let root = '';
             await expect(
-                withStagedDistribution(
-                    resolved,
-                    (stage) => {
-                        root = stage.root;
-                        return Promise.reject(new Error('consumer failed'));
-                    },
-                    f.fetcher,
-                ),
-            ).rejects.toThrow('consumer failed');
-            await expect(Deno.stat(root)).rejects.toBeInstanceOf(Deno.errors.NotFound);
-            expect(await Deno.readTextFile(join(installed, 'cr'))).toBe('installed');
-            expect(Array.from(Deno.readDirSync(installed)).map((e) => e.name)).toEqual(['cr']);
-        } finally {
-            await Deno.remove(installed, { recursive: true });
-        }
-    },
-);
-
-Deno.test(
-    'changing canary publication and download failures abort before consuming staging',
-    async () => {
-        for (const change of ['release', 'commit', 'asset', 'size', 'download']) {
-            const f = await fixture({
-                releases: [release('canary')],
-                entries: entries('canary'),
-            });
-            const resolved = await resolveRelease({ canary: true }, target, f.fetcher);
-            if (change === 'release') {
-                f.release.id = 2;
-            }
-            if (change === 'commit') {
-                f.release.target_commitish = 'b'.repeat(40);
-            }
-            if (change === 'asset') {
-                (f.assets[0] as Record<string, unknown>).id = 20;
-            }
-            if (change === 'size') {
-                resolved.archive.size++;
-            }
-            const fetcher =
-                change === 'download'
-                    ? ((() => Promise.reject(new Error('download'))) as typeof fetch)
-                    : f.fetcher;
-            let called = false;
-            await expect(
-                withStagedDistribution(
-                    resolved,
-                    () => {
-                        called = true;
-                        return Promise.resolve();
-                    },
-                    fetcher,
-                ),
+                withStagedDistribution(resolved, () => Promise.resolve(), f.fetcher),
             ).rejects.toThrow();
-            expect(called).toBe(false);
         }
-    },
-);
-
-Deno.test(
-    'explicit directories, permissions, semantic patch ordering, and callback return values',
-    async () => {
-        const f = await fixture({
-            entries: [
-                { name: 'instructions/', data: new Uint8Array(), mode: 0o40755 },
-                { name: 'templates/', data: new Uint8Array(), mode: 0 },
-                ...entries(),
-            ],
-        });
+        for (const options of [
+            { archive: new Uint8Array([1, 2, 3]) },
+            {
+                checksum: `${'0'.repeat(64)}  ${name}\n`,
+            },
+            { checksum: 'invalid' },
+        ]) {
+            const f = await fixture(options);
+            const resolved = await resolveRelease({}, target, f.fetcher);
+            await expect(
+                withStagedDistribution(resolved, () => Promise.resolve(), f.fetcher),
+            ).rejects.toThrow();
+        }
+        const f = await fixture();
         const resolved = await resolveRelease({}, target, f.fetcher);
-        expect(
-            await withStagedDistribution(
+        let root = '';
+        await expect(
+            withStagedDistribution(
                 resolved,
-                async (stage) => {
-                    if (Deno.build.os !== 'windows') {
-                        expect(((await Deno.stat(stage.executable)).mode ?? 0) & 0o777).toBe(0o755);
-                    }
-                    return 42;
+                (stage) => {
+                    root = stage.root;
+                    return Promise.reject(new Error('consumer failed'));
                 },
                 f.fetcher,
             ),
-        ).toBe(42);
-        const ordered = await fixture({
-            releases: [release('2.10.0'), release('2.10.1'), release('2.10.1'), release('2.10.0')],
-        });
-        expect((await resolveRelease({ version: '2.10' }, target, ordered.fetcher)).version).toBe(
-            '2.10.1',
-        );
-    },
-);
+        ).rejects.toThrow('consumer failed');
+        await expect(Deno.stat(root)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+        expect(await Deno.readTextFile(join(installed, 'cr'))).toBe('installed');
+        expect(Array.from(Deno.readDirSync(installed)).map((e) => e.name)).toEqual(['cr']);
+    } finally {
+        await Deno.remove(installed, { recursive: true });
+    }
+});
 
-Deno.test(
-    'corrupt ZIP records, compression, checksums, and file types are rejected and cleaned',
-    async () => {
-        const good = zip(entries());
-        const end = good.length - 22;
-        const central = new DataView(good.buffer).getUint32(end + 16, true);
-        const mutations: [number, number, number][] = [
-            [end, 4, 0],
-            [end + 4, 2, 1],
-            [end + 6, 2, 1],
-            [end + 8, 2, 1],
-            [end + 10, 2, 0],
-            [end + 10, 2, 10001],
-            [end + 12, 4, 0],
-            [end + 16, 4, 0],
-            [end + 20, 2, 1],
-            [central, 4, 0],
-            [central + 8, 2, 1],
-            [central + 10, 2, 99],
-            [central + 16, 4, 0],
-            [central + 20, 4, good.length],
-            [central + 24, 4, 0xffffffff],
-            [central + 28, 2, 500],
-            [central + 30, 2, 1],
-            [central + 32, 2, 1],
-            [central + 34, 2, 1],
-            [central + 38, 4, 0o020644 * 65536],
-            [central + 42, 4, 1],
-            [0, 4, 0],
-            [6, 2, 1],
-            [8, 2, 8],
-            [14, 4, 0],
-            [18, 4, 0],
-            [22, 4, 0],
-            [26, 2, 0],
-            [28, 2, 0xffff],
-            [30, 1, 65],
-            [32, 1, 0],
-            [33, 1, 0],
-        ];
-        const archives = mutations.map(([offset, width, value]) => {
-            const archive = good.slice();
-            const view = new DataView(archive.buffer);
-            if (width === 4) {
-                view.setUint32(offset, value, true);
-            } else if (width === 2) {
-                view.setUint16(offset, value, true);
-            } else {
-                view.setUint8(offset, value);
-            }
-            return archive;
+Deno.test('changing canary publication and download failures abort before consuming staging', async () => {
+    for (const change of ['release', 'commit', 'asset', 'size', 'download']) {
+        const f = await fixture({
+            releases: [release('canary')],
+            entries: entries('canary'),
         });
-        // Change CRC in both headers, so validation must inspect expanded bytes.
-        const badCrc = good.slice();
-        new DataView(badCrc.buffer).setUint32(14, 0, true);
-        new DataView(badCrc.buffer).setUint32(central + 16, 0, true);
-        archives.push(
-            badCrc,
-            zip([
-                {
-                    name: 'instructions/',
-                    data: encoder.encode('not empty'),
-                    mode: 0o40755,
-                },
-                ...entries(),
-            ]),
-        );
-        const originalTemp = Deno.makeTempDir;
-        const roots: string[] = [];
-        Deno.makeTempDir = async (options): Promise<string> => {
-            const root = await originalTemp(options);
-            roots.push(root);
-            return root;
-        };
-        try {
-            for (const archive of archives) {
-                const f = await fixture({ archive });
-                const resolved = await resolveRelease({}, target, f.fetcher);
-                await expect(
-                    withStagedDistribution(resolved, () => Promise.resolve(), f.fetcher),
-                ).rejects.toThrow();
-            }
-            for (const root of roots) {
-                await expect(Deno.stat(root)).rejects.toBeInstanceOf(Deno.errors.NotFound);
-            }
-        } finally {
-            Deno.makeTempDir = originalTemp;
-            for (const root of roots) {
-                await Deno.remove(root, { recursive: true }).catch((error: unknown) => {
-                    expect(error).toBeInstanceOf(Deno.errors.NotFound);
-                });
-            }
+        const resolved = await resolveRelease({ canary: true }, target, f.fetcher);
+        if (change === 'release') {
+            f.release.id = 2;
         }
-    },
-);
+        if (change === 'commit') {
+            f.release.target_commitish = 'b'.repeat(40);
+        }
+        if (change === 'asset') {
+            (f.assets[0] as Record<string, unknown>).id = 20;
+        }
+        if (change === 'size') {
+            resolved.archive.size++;
+        }
+        const fetcher =
+            change === 'download'
+                ? ((() => Promise.reject(new Error('download'))) as typeof fetch)
+                : f.fetcher;
+        let called = false;
+        await expect(
+            withStagedDistribution(
+                resolved,
+                () => {
+                    called = true;
+                    return Promise.resolve();
+                },
+                fetcher,
+            ),
+        ).rejects.toThrow();
+        expect(called).toBe(false);
+    }
+});
+
+Deno.test('explicit directories, permissions, semantic patch ordering, and callback return values', async () => {
+    const f = await fixture({
+        entries: [
+            { name: 'instructions/', data: new Uint8Array(), mode: 0o40755 },
+            { name: 'templates/', data: new Uint8Array(), mode: 0 },
+            ...entries(),
+        ],
+    });
+    const resolved = await resolveRelease({}, target, f.fetcher);
+    expect(
+        await withStagedDistribution(
+            resolved,
+            async (stage) => {
+                if (Deno.build.os !== 'windows') {
+                    expect(((await Deno.stat(stage.executable)).mode ?? 0) & 0o777).toBe(0o755);
+                }
+                return 42;
+            },
+            f.fetcher,
+        ),
+    ).toBe(42);
+    const ordered = await fixture({
+        releases: [release('2.10.0'), release('2.10.1'), release('2.10.1'), release('2.10.0')],
+    });
+    expect((await resolveRelease({ version: '2.10' }, target, ordered.fetcher)).version).toBe(
+        '2.10.1',
+    );
+});
+
+Deno.test('corrupt ZIP records, compression, checksums, and file types are rejected and cleaned', async () => {
+    const good = zip(entries());
+    const end = good.length - 22;
+    const central = new DataView(good.buffer).getUint32(end + 16, true);
+    const mutations: [number, number, number][] = [
+        [end, 4, 0],
+        [end + 4, 2, 1],
+        [end + 6, 2, 1],
+        [end + 8, 2, 1],
+        [end + 10, 2, 0],
+        [end + 10, 2, 10001],
+        [end + 12, 4, 0],
+        [end + 16, 4, 0],
+        [end + 20, 2, 1],
+        [central, 4, 0],
+        [central + 8, 2, 1],
+        [central + 10, 2, 99],
+        [central + 16, 4, 0],
+        [central + 20, 4, good.length],
+        [central + 24, 4, 0xffffffff],
+        [central + 28, 2, 500],
+        [central + 30, 2, 1],
+        [central + 32, 2, 1],
+        [central + 34, 2, 1],
+        [central + 38, 4, 0o020644 * 65536],
+        [central + 42, 4, 1],
+        [0, 4, 0],
+        [6, 2, 1],
+        [8, 2, 8],
+        [14, 4, 0],
+        [18, 4, 0],
+        [22, 4, 0],
+        [26, 2, 0],
+        [28, 2, 0xffff],
+        [30, 1, 65],
+        [32, 1, 0],
+        [33, 1, 0],
+    ];
+    const archives = mutations.map(([offset, width, value]) => {
+        const archive = good.slice();
+        const view = new DataView(archive.buffer);
+        if (width === 4) {
+            view.setUint32(offset, value, true);
+        } else if (width === 2) {
+            view.setUint16(offset, value, true);
+        } else {
+            view.setUint8(offset, value);
+        }
+        return archive;
+    });
+    // Change CRC in both headers, so validation must inspect expanded bytes.
+    const badCrc = good.slice();
+    new DataView(badCrc.buffer).setUint32(14, 0, true);
+    new DataView(badCrc.buffer).setUint32(central + 16, 0, true);
+    archives.push(
+        badCrc,
+        zip([
+            {
+                name: 'instructions/',
+                data: encoder.encode('not empty'),
+                mode: 0o40755,
+            },
+            ...entries(),
+        ]),
+    );
+    const originalTemp = Deno.makeTempDir;
+    const roots: string[] = [];
+    Deno.makeTempDir = async (options): Promise<string> => {
+        const root = await originalTemp(options);
+        roots.push(root);
+        return root;
+    };
+    try {
+        for (const archive of archives) {
+            const f = await fixture({ archive });
+            const resolved = await resolveRelease({}, target, f.fetcher);
+            await expect(
+                withStagedDistribution(resolved, () => Promise.resolve(), f.fetcher),
+            ).rejects.toThrow();
+        }
+        for (const root of roots) {
+            await expect(Deno.stat(root)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+        }
+    } finally {
+        Deno.makeTempDir = originalTemp;
+        for (const root of roots) {
+            await Deno.remove(root, { recursive: true }).catch((error: unknown) => {
+                expect(error).toBeInstanceOf(Deno.errors.NotFound);
+            });
+        }
+    }
+});
 
 Deno.test('metadata identity and executable headers must match selected build', async () => {
     for (const data of [
@@ -1026,67 +1003,62 @@ Deno.test('stable listing handles pages and metadata errors', async () => {
     ).rejects.toThrow('Invalid latest');
 });
 
-Deno.test(
-    'download progress is disposed on truncated, oversized and interrupted streams',
-    async () => {
-        const progress = Log.progress;
-        try {
-            for (const failure of ['truncated', 'oversized', 'interrupted']) {
-                const f = await fixture();
-                const resolved = await resolveRelease({}, target, f.fetcher);
-                let disposals = 0;
-                const values: number[] = [];
-                Log.progress = () => ({
-                    setMessage() {},
-                    setProgress(value) {
-                        values.push(value);
-                    },
-                    [Symbol.dispose]() {
-                        disposals++;
-                    },
-                });
-                const fetcher: typeof fetch = () => {
-                    let reads = 0;
-                    return Promise.resolve(
-                        new Response(
-                            new ReadableStream<Uint8Array>({
-                                pull(controller) {
-                                    if (reads++ === 0) {
-                                        controller.enqueue(
-                                            new Uint8Array(
-                                                failure === 'oversized'
-                                                    ? resolved.archive.size + 1
-                                                    : 1,
-                                            ),
-                                        );
-                                    } else if (failure === 'interrupted') {
-                                        controller.error(new Error('download interrupted'));
-                                    } else {
-                                        controller.close();
-                                    }
-                                },
-                            }),
-                        ),
-                    );
-                };
-                await expect(
-                    withStagedDistribution(
-                        resolved,
-                        () => Promise.reject(new Error('Unexpected staging consumer')),
-                        fetcher,
+Deno.test('download progress is disposed on truncated, oversized and interrupted streams', async () => {
+    const progress = Log.progress;
+    try {
+        for (const failure of ['truncated', 'oversized', 'interrupted']) {
+            const f = await fixture();
+            const resolved = await resolveRelease({}, target, f.fetcher);
+            let disposals = 0;
+            const values: number[] = [];
+            Log.progress = () => ({
+                setMessage() {},
+                setProgress(value) {
+                    values.push(value);
+                },
+                [Symbol.dispose]() {
+                    disposals++;
+                },
+            });
+            const fetcher: typeof fetch = () => {
+                let reads = 0;
+                return Promise.resolve(
+                    new Response(
+                        new ReadableStream<Uint8Array>({
+                            pull(controller) {
+                                if (reads++ === 0) {
+                                    controller.enqueue(
+                                        new Uint8Array(
+                                            failure === 'oversized' ? resolved.archive.size + 1 : 1,
+                                        ),
+                                    );
+                                } else if (failure === 'interrupted') {
+                                    controller.error(new Error('download interrupted'));
+                                } else {
+                                    controller.close();
+                                }
+                            },
+                        }),
                     ),
-                ).rejects.toThrow(
-                    failure === 'truncated'
-                        ? 'Incomplete release asset'
-                        : failure === 'oversized'
-                          ? 'Release asset size changed'
-                          : 'download interrupted',
                 );
-                expect(disposals).toBe(1);
-                expect(values.every((value) => value < 100)).toBe(true);
-            }
-        } finally {
-            Log.progress = progress;
+            };
+            await expect(
+                withStagedDistribution(
+                    resolved,
+                    () => Promise.reject(new Error('Unexpected staging consumer')),
+                    fetcher,
+                ),
+            ).rejects.toThrow(
+                failure === 'truncated'
+                    ? 'Incomplete release asset'
+                    : failure === 'oversized'
+                      ? 'Release asset size changed'
+                      : 'download interrupted',
+            );
+            expect(disposals).toBe(1);
+            expect(values.every((value) => value < 100)).toBe(true);
         }
-    },
-);
+    } finally {
+        Log.progress = progress;
+    }
+});

@@ -83,131 +83,126 @@ Deno.test('archive apply reports recovery coordinates even when interrupted', as
     }
 });
 
-Deno.test(
-    'archive apply CLI requires approval, emits valid JSON, and handles empty selections',
-    async () => {
-        const root = await Deno.makeTempDir();
-        const ideaPath = '.coderail/plans/an-idea/IDEA.md';
-        const idea = '---\ntitle: "An idea"\nstatus: "archived"\n---\n';
+Deno.test('archive apply CLI requires approval, emits valid JSON, and handles empty selections', async () => {
+    const root = await Deno.makeTempDir();
+    const ideaPath = '.coderail/plans/an-idea/IDEA.md';
+    const idea = '---\ntitle: "An idea"\nstatus: "archived"\n---\n';
+    try {
+        await fixtureGit(root, 'init', '-q');
+        await fixtureGit(root, 'config', 'user.name', 'Archive Tests');
+        await fixtureGit(root, 'config', 'user.email', 'archive@example.test');
+        await write(root, '.coderail/.gitignore', projectIgnoreLines.join('\n') + '\n');
+        await fixtureGit(root, 'add', '.');
+        await fixtureGit(root, 'commit', '--no-gpg-sign', '-qm', 'Empty fixture');
+        const emptyJson = await cli(root, 'apply', '--json', '--yes', 'empty', 'No work');
+        expect(emptyJson.code).toBe(0);
+        expect(JSON.parse(emptyJson.stdout)).toMatchObject({ status: 'empty' });
+        const empty = await cli(root, 'apply', '--yes', 'empty', 'No work');
+        expect(empty.code).toBe(0);
+        expect(empty.stdout).toContain('No eligible files to archive.');
+        await write(root, ideaPath, idea);
+        await fixtureGit(root, 'add', '.');
+        await fixtureGit(root, 'commit', '--no-gpg-sign', '-qm', 'Apply fixture');
+        const sourceCommit = await fixtureGit(root, 'rev-parse', 'HEAD');
+        const index = await Deno.readFile(join(root, '.git/index'));
+        const denied = await cli(root, '--json', 'apply', 'test', 'Description');
+        expect(denied.code).toBe(1);
+        expect(denied.stderr).toContain('Pause source edits and ticket or plan updates');
+        expect(denied.stderr).toContain('use --yes after approval');
+        expect(denied.stdout).toBe('');
+
+        const nested = join(root, 'nested-checkout');
+        await Deno.mkdir(nested);
+        await fixtureGit(nested, 'init', '-q');
+        const wrongCheckout = await cliWithEnv(
+            nested,
+            { GIT_DIR: join(root, '.git'), GIT_WORK_TREE: root },
+            'apply',
+            '--yes',
+            'wrong-checkout',
+            'Description',
+        );
+        expect(wrongCheckout.code).toBe(1);
+        expect(wrongCheckout.stderr).toContain('current Git checkout does not contain');
+        expect(wrongCheckout.stderr).not.toContain('Pause source edits');
+
+        const command = new Apply();
+        const currentWorkingDirectory = join(root, '.coderail');
+        const context = { currentWorkingDirectory, repositoryRoot: root, installRoot: root };
+        const configuration = {
+            logLevel: 'normal' as const,
+            noColor: true,
+            nonInteractive: false,
+            verify: { rules: [] },
+        };
+        const signal = new AbortController().signal;
+        const run = (args: string[]): Promise<void> =>
+            command.run({
+                context,
+                configuration,
+                signal,
+                parsedArguments: command.parseArguments(args),
+            });
+        const captured = captureOutput();
+        const readSync = Deno.stdin.readSync;
+        Deno.stdin.readSync = (buffer): number => {
+            buffer.set([10]);
+            return 1;
+        };
         try {
-            await fixtureGit(root, 'init', '-q');
-            await fixtureGit(root, 'config', 'user.name', 'Archive Tests');
-            await fixtureGit(root, 'config', 'user.email', 'archive@example.test');
-            await write(root, '.coderail/.gitignore', projectIgnoreLines.join('\n') + '\n');
-            await fixtureGit(root, 'add', '.');
-            await fixtureGit(root, 'commit', '--no-gpg-sign', '-qm', 'Empty fixture');
-            const emptyJson = await cli(root, 'apply', '--json', '--yes', 'empty', 'No work');
-            expect(emptyJson.code).toBe(0);
-            expect(JSON.parse(emptyJson.stdout)).toMatchObject({ status: 'empty' });
-            const empty = await cli(root, 'apply', '--yes', 'empty', 'No work');
-            expect(empty.code).toBe(0);
-            expect(empty.stdout).toContain('No eligible files to archive.');
-            await write(root, ideaPath, idea);
-            await fixtureGit(root, 'add', '.');
-            await fixtureGit(root, 'commit', '--no-gpg-sign', '-qm', 'Apply fixture');
-            const sourceCommit = await fixtureGit(root, 'rev-parse', 'HEAD');
-            const index = await Deno.readFile(join(root, '.git/index'));
-            const denied = await cli(root, '--json', 'apply', 'test', 'Description');
-            expect(denied.code).toBe(1);
-            expect(denied.stderr).toContain('Pause source edits and ticket or plan updates');
-            expect(denied.stderr).toContain('use --yes after approval');
-            expect(denied.stdout).toBe('');
-
-            const nested = join(root, 'nested-checkout');
-            await Deno.mkdir(nested);
-            await fixtureGit(nested, 'init', '-q');
-            const wrongCheckout = await cliWithEnv(
-                nested,
-                { GIT_DIR: join(root, '.git'), GIT_WORK_TREE: root },
-                'apply',
-                '--yes',
-                'wrong-checkout',
-                'Description',
+            await run(['test', 'Description']);
+            expect(captured.stderr.join('')).toContain(
+                `Archive target checkout: "${await Deno.realPath(root)}"`,
             );
-            expect(wrongCheckout.code).toBe(1);
-            expect(wrongCheckout.stderr).toContain('current Git checkout does not contain');
-            expect(wrongCheckout.stderr).not.toContain('Pause source edits');
-
-            const command = new Apply();
-            const currentWorkingDirectory = join(root, '.coderail');
-            const context = { currentWorkingDirectory, repositoryRoot: root, installRoot: root };
-            const configuration = {
-                logLevel: 'normal' as const,
-                noColor: true,
-                nonInteractive: false,
-                verify: { rules: [] },
-            };
-            const signal = new AbortController().signal;
-            const run = (args: string[]): Promise<void> =>
+            expect(captured.stderr.join('')).toContain('eligible archive files? [y/N]');
+            expect(captured.stdout.join('')).toContain('Archive apply declined.');
+            await expect(
                 command.run({
                     context,
-                    configuration,
+                    configuration: { ...configuration, nonInteractive: true },
                     signal,
-                    parsedArguments: command.parseArguments(args),
-                });
-            const captured = captureOutput();
-            const readSync = Deno.stdin.readSync;
-            Deno.stdin.readSync = (buffer): number => {
-                buffer.set([10]);
-                return 1;
-            };
-            try {
-                await run(['test', 'Description']);
-                expect(captured.stderr.join('')).toContain(
-                    `Archive target checkout: "${await Deno.realPath(root)}"`,
-                );
-                expect(captured.stderr.join('')).toContain('eligible archive files? [y/N]');
-                expect(captured.stdout.join('')).toContain('Archive apply declined.');
-                await expect(
-                    command.run({
-                        context,
-                        configuration: { ...configuration, nonInteractive: true },
-                        signal,
-                        parsedArguments: command.parseArguments(['test', 'Description']),
-                    }),
-                ).rejects.toThrow('use --yes after approval');
-            } finally {
-                Deno.stdin.readSync = readSync;
-                captured[Symbol.dispose]();
-            }
-            expect(await fixtureGit(root, 'for-each-ref', ARCHIVE_REF)).toBe('');
-            expect(await Deno.readTextFile(join(root, ideaPath))).toBe(idea);
-            expect(await Deno.readFile(join(root, '.git/index'))).toEqual(index);
-
-            const applied = await cli(root, '--json', 'apply', '--yes', 'test', 'Description');
-            expect(applied.code).toBe(0);
-            expect(applied.stderr).toContain('Pause source edits and ticket or plan updates');
-            const batchId = `${new Date().toISOString().slice(0, 10)}_test`;
-            const archiveCommit = await fixtureGit(root, 'rev-parse', ARCHIVE_REF);
-            expect(JSON.parse(applied.stdout)).toEqual({
-                status: 'applied',
-                sourceCommit,
-                batchId,
-                archiveCommit,
-                paths: [ideaPath],
-            });
-            expect(
-                new TextDecoder().decode(
-                    await readArchivedFile(root, `${batchId}/plans/an-idea/IDEA.md`, signal),
-                ),
-            ).toBe(idea);
-            await expect(Deno.lstat(join(root, ideaPath))).rejects.toBeInstanceOf(
-                Deno.errors.NotFound,
-            );
-            expect(await Deno.readFile(join(root, '.git/index'))).toEqual(index);
-            expect(await fixtureGit(root, 'rev-parse', 'HEAD')).toBe(sourceCommit);
-
-            await write(root, ideaPath, idea);
-            using humanOutput = captureOutput();
-            await run(['--yes', 'second', 'Description']);
-            expect(humanOutput.stdout.join('')).toMatch(
-                /Recorded archive batch [\d-]+_second at [a-f\d]+\. Removed 1 source files\./,
-            );
+                    parsedArguments: command.parseArguments(['test', 'Description']),
+                }),
+            ).rejects.toThrow('use --yes after approval');
         } finally {
-            await Deno.remove(root, { recursive: true });
+            Deno.stdin.readSync = readSync;
+            captured[Symbol.dispose]();
         }
-    },
-);
+        expect(await fixtureGit(root, 'for-each-ref', ARCHIVE_REF)).toBe('');
+        expect(await Deno.readTextFile(join(root, ideaPath))).toBe(idea);
+        expect(await Deno.readFile(join(root, '.git/index'))).toEqual(index);
+
+        const applied = await cli(root, '--json', 'apply', '--yes', 'test', 'Description');
+        expect(applied.code).toBe(0);
+        expect(applied.stderr).toContain('Pause source edits and ticket or plan updates');
+        const batchId = `${new Date().toISOString().slice(0, 10)}_test`;
+        const archiveCommit = await fixtureGit(root, 'rev-parse', ARCHIVE_REF);
+        expect(JSON.parse(applied.stdout)).toEqual({
+            status: 'applied',
+            sourceCommit,
+            batchId,
+            archiveCommit,
+            paths: [ideaPath],
+        });
+        expect(
+            new TextDecoder().decode(
+                await readArchivedFile(root, `${batchId}/plans/an-idea/IDEA.md`, signal),
+            ),
+        ).toBe(idea);
+        await expect(Deno.lstat(join(root, ideaPath))).rejects.toBeInstanceOf(Deno.errors.NotFound);
+        expect(await Deno.readFile(join(root, '.git/index'))).toEqual(index);
+        expect(await fixtureGit(root, 'rev-parse', 'HEAD')).toBe(sourceCommit);
+
+        await write(root, ideaPath, idea);
+        using humanOutput = captureOutput();
+        await run(['--yes', 'second', 'Description']);
+        expect(humanOutput.stdout.join('')).toMatch(
+            /Recorded archive batch [\d-]+_second at [a-f\d]+\. Removed 1 source files\./,
+        );
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
 
 Deno.test('archive preview and apply use shared records from a managed sparse worktree', async () => {
     const temporary = await Deno.realPath(await Deno.makeTempDir());

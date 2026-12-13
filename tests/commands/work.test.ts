@@ -69,144 +69,138 @@ async function snapshot(cwd: string): Promise<string[]> {
     ]);
 }
 
-Deno.test(
-    'work status follows regular, work and archive branches through Git history',
-    async () => {
-        const root = await Deno.makeTempDir();
-        try {
-            await git(root, 'init', '--initial-branch=main');
-            await Deno.writeTextFile(join(root, 'tracked'), 'committed');
-            await git(root, 'add', 'tracked');
-            await commit(root, 'common');
-            await git(root, 'switch', '-c', 'topic', '--track', 'main');
+Deno.test('work status follows regular, work and archive branches through Git history', async () => {
+    const root = await Deno.makeTempDir();
+    try {
+        await git(root, 'init', '--initial-branch=main');
+        await Deno.writeTextFile(join(root, 'tracked'), 'committed');
+        await git(root, 'add', 'tracked');
+        await commit(root, 'common');
+        await git(root, 'switch', '-c', 'topic', '--track', 'main');
 
-            const equalTips = await expectedStatus(root, null);
-            expect(equalTips.baseCommit).toBe(equalTips.headCommit);
-            expect(await status(root)).toEqual(equalTips);
+        const equalTips = await expectedStatus(root, null);
+        expect(equalTips.baseCommit).toBe(equalTips.headCommit);
+        expect(await status(root)).toEqual(equalTips);
 
-            await git(root, 'switch', 'main');
-            await commit(root, 'upstream advance');
-            await git(root, 'switch', 'topic');
-            expect(await status(root)).toEqual(await expectedStatus(root, null));
+        await git(root, 'switch', 'main');
+        await commit(root, 'upstream advance');
+        await git(root, 'switch', 'topic');
+        expect(await status(root)).toEqual(await expectedStatus(root, null));
 
-            await git(root, 'switch', '-c', 'coderail/work/feature/nested', '--track', 'main');
-            await commit(root, 'work change');
-            const expected = await expectedStatus(root, 'feature/nested');
-            const before = await snapshot(root);
-            const nested = join(root, 'nested');
-            await Deno.mkdir(nested);
-            expect(await status(root, nested)).toEqual(expected);
+        await git(root, 'switch', '-c', 'coderail/work/feature/nested', '--track', 'main');
+        await commit(root, 'work change');
+        const expected = await expectedStatus(root, 'feature/nested');
+        const before = await snapshot(root);
+        const nested = join(root, 'nested');
+        await Deno.mkdir(nested);
+        expect(await status(root, nested)).toEqual(expected);
 
-            await Deno.writeTextFile(join(root, 'tracked'), 'staged');
-            await git(root, 'add', 'tracked');
-            await Deno.writeTextFile(join(root, 'tracked'), 'unstaged');
-            await Deno.writeTextFile(join(nested, 'untracked'), 'untracked');
-            expect(await status(root, nested)).toEqual(expected);
+        await Deno.writeTextFile(join(root, 'tracked'), 'staged');
+        await git(root, 'add', 'tracked');
+        await Deno.writeTextFile(join(root, 'tracked'), 'unstaged');
+        await Deno.writeTextFile(join(nested, 'untracked'), 'untracked');
+        expect(await status(root, nested)).toEqual(expected);
 
-            await git(root, 'config', 'core.abbrev', '12');
-            const base = await git(root, 'rev-parse', '--short', expected.baseCommit as string);
-            const head = await git(root, 'rev-parse', '--short', 'HEAD');
-            const text = await cli(root, 'work');
-            expect(text).toMatchObject({ code: 0, stderr: '' });
-            expect(text.stdout.replaceAll('\x1b[0K', '')).toBe(
-                [
-                    'Work: feature/nested',
-                    'Branch: coderail/work/feature/nested',
-                    'Upstream: main',
-                    'Base ref: main',
-                    `Base: ${base}`,
-                    `HEAD: ${head}`,
-                    `Review range: ${base}..${head}`,
-                    '',
-                ].join('\n'),
-            );
-            await git(root, 'config', '--unset', 'core.abbrev');
-            expect(await snapshot(root)).toEqual(before);
-            await expect(Deno.stat(join(root, '.coderail'))).rejects.toBeInstanceOf(
-                Deno.errors.NotFound,
-            );
+        await git(root, 'config', 'core.abbrev', '12');
+        const base = await git(root, 'rev-parse', '--short', expected.baseCommit as string);
+        const head = await git(root, 'rev-parse', '--short', 'HEAD');
+        const text = await cli(root, 'work');
+        expect(text).toMatchObject({ code: 0, stderr: '' });
+        expect(text.stdout.replaceAll('\x1b[0K', '')).toBe(
+            [
+                'Work: feature/nested',
+                'Branch: coderail/work/feature/nested',
+                'Upstream: main',
+                'Base ref: main',
+                `Base: ${base}`,
+                `HEAD: ${head}`,
+                `Review range: ${base}..${head}`,
+                '',
+            ].join('\n'),
+        );
+        await git(root, 'config', '--unset', 'core.abbrev');
+        expect(await snapshot(root)).toEqual(before);
+        await expect(Deno.stat(join(root, '.coderail'))).rejects.toBeInstanceOf(
+            Deno.errors.NotFound,
+        );
 
-            await git(root, 'switch', '-c', 'coderail/archive-history', '--track', 'main');
-            expect(await status(root)).toEqual(await expectedStatus(root, null));
-        } finally {
-            await Deno.remove(root, { recursive: true });
-        }
-    },
-);
+        await git(root, 'switch', '-c', 'coderail/archive-history', '--track', 'main');
+        expect(await status(root)).toEqual(await expectedStatus(root, null));
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
 
-Deno.test(
-    'work status keeps the origin/main review range after publication and in a fresh clone',
-    async () => {
-        const root = await Deno.makeTempDir();
-        try {
-            const origin = join(root, 'origin');
-            const checkout = join(root, 'checkout');
-            const fresh = join(root, 'fresh');
-            await git(root, 'init', '--bare', '--initial-branch=main', origin);
-            await git(root, 'clone', origin, checkout);
-            await commit(checkout, 'main');
-            await git(checkout, 'push', 'origin', 'main');
-            const baseCommit = await git(checkout, 'rev-parse', 'refs/heads/main');
-            const branch = 'coderail/work/topic';
-            await git(checkout, 'switch', '-c', branch, '--track', 'main');
-            await commit(checkout, 'work change');
-            const headCommit = await git(checkout, 'rev-parse', 'HEAD');
-            const expected = {
-                work: 'topic',
-                branch,
-                upstream: 'main',
-                baseRef: 'origin/main',
-                baseCommit,
-                headCommit,
-                reviewRange: `${baseCommit}..${headCommit}`,
-            };
-            expect(await status(checkout)).toEqual(expected);
-            await git(checkout, 'push', 'origin', 'HEAD');
-            expect(await status(checkout)).toEqual(expected);
+Deno.test('work status keeps the origin/main review range after publication and in a fresh clone', async () => {
+    const root = await Deno.makeTempDir();
+    try {
+        const origin = join(root, 'origin');
+        const checkout = join(root, 'checkout');
+        const fresh = join(root, 'fresh');
+        await git(root, 'init', '--bare', '--initial-branch=main', origin);
+        await git(root, 'clone', origin, checkout);
+        await commit(checkout, 'main');
+        await git(checkout, 'push', 'origin', 'main');
+        const baseCommit = await git(checkout, 'rev-parse', 'refs/heads/main');
+        const branch = 'coderail/work/topic';
+        await git(checkout, 'switch', '-c', branch, '--track', 'main');
+        await commit(checkout, 'work change');
+        const headCommit = await git(checkout, 'rev-parse', 'HEAD');
+        const expected = {
+            work: 'topic',
+            branch,
+            upstream: 'main',
+            baseRef: 'origin/main',
+            baseCommit,
+            headCommit,
+            reviewRange: `${baseCommit}..${headCommit}`,
+        };
+        expect(await status(checkout)).toEqual(expected);
+        await git(checkout, 'push', 'origin', 'HEAD');
+        expect(await status(checkout)).toEqual(expected);
 
-            await git(checkout, 'push', '--set-upstream', 'origin', 'HEAD');
-            const upstream = `origin/${branch}`;
-            expect(await status(checkout)).toEqual({ ...expected, upstream });
-            await git(root, 'clone', '--branch', branch, origin, fresh);
-            const before = await snapshot(fresh);
-            expect(await status(fresh)).toEqual({ ...expected, upstream });
-            const base = await git(fresh, 'rev-parse', '--short', baseCommit);
-            const head = await git(fresh, 'rev-parse', '--short', headCommit);
-            const text = await cli(fresh, 'work');
-            expect(text).toMatchObject({ code: 0, stderr: '' });
-            expect(text.stdout.replaceAll('\x1b[0K', '')).toBe(
-                [
-                    'Work: topic',
-                    `Branch: ${branch}`,
-                    `Upstream: ${upstream}`,
-                    'Base ref: origin/main',
-                    `Base: ${base}`,
-                    `HEAD: ${head}`,
-                    `Review range: ${base}..${head}`,
-                    '',
-                ].join('\n'),
-            );
-            expect(await snapshot(fresh)).toEqual(before);
+        await git(checkout, 'push', '--set-upstream', 'origin', 'HEAD');
+        const upstream = `origin/${branch}`;
+        expect(await status(checkout)).toEqual({ ...expected, upstream });
+        await git(root, 'clone', '--branch', branch, origin, fresh);
+        const before = await snapshot(fresh);
+        expect(await status(fresh)).toEqual({ ...expected, upstream });
+        const base = await git(fresh, 'rev-parse', '--short', baseCommit);
+        const head = await git(fresh, 'rev-parse', '--short', headCommit);
+        const text = await cli(fresh, 'work');
+        expect(text).toMatchObject({ code: 0, stderr: '' });
+        expect(text.stdout.replaceAll('\x1b[0K', '')).toBe(
+            [
+                'Work: topic',
+                `Branch: ${branch}`,
+                `Upstream: ${upstream}`,
+                'Base ref: origin/main',
+                `Base: ${base}`,
+                `HEAD: ${head}`,
+                `Review range: ${base}..${head}`,
+                '',
+            ].join('\n'),
+        );
+        expect(await snapshot(fresh)).toEqual(before);
 
-            await git(fresh, 'update-ref', '-d', 'refs/remotes/origin/main');
-            expect(await status(fresh)).toEqual({
-                ...expected,
-                upstream,
-                baseRef: null,
-                baseCommit: null,
-                reviewRange: null,
-            });
-            const missing = await cli(fresh, 'work');
-            expect(missing).toMatchObject({ code: 0, stderr: '' });
-            expect(missing.stdout).toContain(`Upstream: ${upstream}`);
-            expect(missing.stdout).toContain('Base ref: unavailable');
-            expect(missing.stdout).toContain('Base: unavailable');
-            expect(missing.stdout).toContain('Review range: unavailable');
-        } finally {
-            await Deno.remove(root, { recursive: true });
-        }
-    },
-);
+        await git(fresh, 'update-ref', '-d', 'refs/remotes/origin/main');
+        expect(await status(fresh)).toEqual({
+            ...expected,
+            upstream,
+            baseRef: null,
+            baseCommit: null,
+            reviewRange: null,
+        });
+        const missing = await cli(fresh, 'work');
+        expect(missing).toMatchObject({ code: 0, stderr: '' });
+        expect(missing.stdout).toContain(`Upstream: ${upstream}`);
+        expect(missing.stdout).toContain('Base ref: unavailable');
+        expect(missing.stdout).toContain('Base: unavailable');
+        expect(missing.stdout).toContain('Review range: unavailable');
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
 
 Deno.test('work status handles unborn, missing, unrelated, and detached comparisons', async () => {
     const root = await Deno.makeTempDir();

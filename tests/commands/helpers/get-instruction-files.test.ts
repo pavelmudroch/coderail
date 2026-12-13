@@ -4,43 +4,40 @@ import { join } from '@std/path';
 
 import { getInstructionFiles } from '../../../src/commands/helpers/get-instruction-files.ts';
 
-Deno.test(
-    'Instruction loading accepts absent and partial bundles without losing empty skills',
-    async () => {
-        await using root = await temporaryRoot();
-        const empty = { skills: [], subagents: [], globalInstructionFile: null };
-        expect(await getInstructionFiles(root.path)).toEqual(empty);
-        await Deno.mkdir(join(root.path, 'instructions'));
-        expect(await getInstructionFiles(root.path)).toEqual(empty);
-        await Deno.writeTextFile(join(root.path, 'instructions/AGENTS.md'), 'general');
-        expect((await getInstructionFiles(root.path)).globalInstructionFile).toEqual({
-            path: 'AGENTS.md',
-            content: new TextEncoder().encode('general'),
-        });
-        await Deno.remove(join(root.path, 'instructions/AGENTS.md'));
-        await Deno.mkdir(join(root.path, 'instructions/agents/nested'), { recursive: true });
-        await Deno.writeTextFile(join(root.path, 'instructions/agents/nested/worker.md'), 'agent');
-        expect((await getInstructionFiles(root.path)).subagents).toEqual([
-            { path: 'nested/worker.md', content: new TextEncoder().encode('agent') },
-        ]);
-        await Deno.remove(join(root.path, 'instructions/agents'), { recursive: true });
-        await Deno.mkdir(join(root.path, 'instructions/skills/empty'), { recursive: true });
-        await Deno.mkdir(join(root.path, 'instructions/skills/support/nested'), {
-            recursive: true,
-        });
-        await Deno.writeFile(
-            join(root.path, 'instructions/skills/support/nested/data'),
-            new Uint8Array([255]),
-        );
-        const result = await getInstructionFiles(root.path);
-        expect(result.globalInstructionFile).toBeNull();
-        expect(result.subagents).toEqual([]);
-        expect(result.skills.sort((a, b) => a.name.localeCompare(b.name))).toEqual([
-            { name: 'empty', files: [] },
-            { name: 'support', files: [{ path: 'nested/data', content: new Uint8Array([255]) }] },
-        ]);
-    },
-);
+Deno.test('Instruction loading accepts absent and partial bundles without losing empty skills', async () => {
+    await using root = await temporaryRoot();
+    const empty = { skills: [], subagents: [], globalInstructionFile: null };
+    expect(await getInstructionFiles(root.path)).toEqual(empty);
+    await Deno.mkdir(join(root.path, 'instructions'));
+    expect(await getInstructionFiles(root.path)).toEqual(empty);
+    await Deno.writeTextFile(join(root.path, 'instructions/AGENTS.md'), 'general');
+    expect((await getInstructionFiles(root.path)).globalInstructionFile).toEqual({
+        path: 'AGENTS.md',
+        content: new TextEncoder().encode('general'),
+    });
+    await Deno.remove(join(root.path, 'instructions/AGENTS.md'));
+    await Deno.mkdir(join(root.path, 'instructions/agents/nested'), { recursive: true });
+    await Deno.writeTextFile(join(root.path, 'instructions/agents/nested/worker.md'), 'agent');
+    expect((await getInstructionFiles(root.path)).subagents).toEqual([
+        { path: 'nested/worker.md', content: new TextEncoder().encode('agent') },
+    ]);
+    await Deno.remove(join(root.path, 'instructions/agents'), { recursive: true });
+    await Deno.mkdir(join(root.path, 'instructions/skills/empty'), { recursive: true });
+    await Deno.mkdir(join(root.path, 'instructions/skills/support/nested'), {
+        recursive: true,
+    });
+    await Deno.writeFile(
+        join(root.path, 'instructions/skills/support/nested/data'),
+        new Uint8Array([255]),
+    );
+    const result = await getInstructionFiles(root.path);
+    expect(result.globalInstructionFile).toBeNull();
+    expect(result.subagents).toEqual([]);
+    expect(result.skills.sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+        { name: 'empty', files: [] },
+        { name: 'support', files: [{ path: 'nested/data', content: new Uint8Array([255]) }] },
+    ]);
+});
 
 Deno.test('Instruction loading propagates non-absence directory and file errors', async () => {
     await using root = await temporaryRoot();

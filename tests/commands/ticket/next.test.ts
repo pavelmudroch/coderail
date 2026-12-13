@@ -124,24 +124,21 @@ async function jsonTickets(
     return JSON.parse(output[0]?.[0] as string);
 }
 
-Deno.test(
-    'Ticket next returns no tickets for missing, empty, or ineligible open directories',
-    async () => {
-        await withWorkspace(async (cwd, tickets) => {
-            expect(await next(cwd)).toEqual([]);
-            expect(await jsonTickets(cwd)).toEqual([]);
-            await Deno.mkdir(join(tickets, 'open'), { recursive: true });
-            await Deno.mkdir(join(tickets, 'open', '0001-directory.md'));
-            await Deno.writeTextFile(join(tickets, 'open', 'notes.md'), 'Ignored');
-            await writeTicket(tickets, '0002', { status: 'active' });
-            await writeTicket(tickets, '0003', { status: 'closed', reason: 'done' });
-            const misplaced = await writeTicket(tickets, '0004', { status: 'active' });
-            await Deno.rename(misplaced, join(tickets, 'open', '0004-ticket.md'));
-            expect(await next(cwd)).toEqual([]);
-            expect(await jsonTickets(cwd)).toEqual([]);
-        });
-    },
-);
+Deno.test('Ticket next returns no tickets for missing, empty, or ineligible open directories', async () => {
+    await withWorkspace(async (cwd, tickets) => {
+        expect(await next(cwd)).toEqual([]);
+        expect(await jsonTickets(cwd)).toEqual([]);
+        await Deno.mkdir(join(tickets, 'open'), { recursive: true });
+        await Deno.mkdir(join(tickets, 'open', '0001-directory.md'));
+        await Deno.writeTextFile(join(tickets, 'open', 'notes.md'), 'Ignored');
+        await writeTicket(tickets, '0002', { status: 'active' });
+        await writeTicket(tickets, '0003', { status: 'closed', reason: 'done' });
+        const misplaced = await writeTicket(tickets, '0004', { status: 'active' });
+        await Deno.rename(misplaced, join(tickets, 'open', '0004-ticket.md'));
+        expect(await next(cwd)).toEqual([]);
+        expect(await jsonTickets(cwd)).toEqual([]);
+    });
+});
 
 Deno.test('Ticket next filters all dependencies and follows duplicate chains', async () => {
     await withWorkspace(async (cwd, tickets) => {

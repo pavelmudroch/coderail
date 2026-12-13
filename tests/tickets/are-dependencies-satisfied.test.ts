@@ -83,25 +83,22 @@ Deno.test('areDependenciesSatisfied rejects self references and duplicate cycles
     });
 });
 
-Deno.test(
-    'areDependenciesSatisfied propagates missing ticket and invalid metadata errors',
-    async () => {
-        await withWorkspace(async (cwd) => {
-            await expect(areDependenciesSatisfied(cwd, '0001')).rejects.toThrow(
-                'Ticket not found: 0001',
-            );
-            await writeTicket(cwd, '0001', {
-                status: 'closed',
-                reason: 'duplicate',
-                'duplicate-of': '0002',
-            });
-            await expect(areDependenciesSatisfied(cwd, '0001')).rejects.toThrow(
-                'Ticket not found: 0002',
-            );
-            await writeTicket(cwd, '0002', { status: 'closed', reason: 'unknown' });
-            await expect(areDependenciesSatisfied(cwd, '0001')).rejects.toThrow(
-                'Invalid ticket closure reason',
-            );
+Deno.test('areDependenciesSatisfied propagates missing ticket and invalid metadata errors', async () => {
+    await withWorkspace(async (cwd) => {
+        await expect(areDependenciesSatisfied(cwd, '0001')).rejects.toThrow(
+            'Ticket not found: 0001',
+        );
+        await writeTicket(cwd, '0001', {
+            status: 'closed',
+            reason: 'duplicate',
+            'duplicate-of': '0002',
         });
-    },
-);
+        await expect(areDependenciesSatisfied(cwd, '0001')).rejects.toThrow(
+            'Ticket not found: 0002',
+        );
+        await writeTicket(cwd, '0002', { status: 'closed', reason: 'unknown' });
+        await expect(areDependenciesSatisfied(cwd, '0001')).rejects.toThrow(
+            'Invalid ticket closure reason',
+        );
+    });
+});

@@ -132,50 +132,45 @@ Deno.test('instruction closing delimiters require LF, CRLF or the actual end of 
     }
 });
 
-Deno.test(
-    'instruction actions guard changed input, unsupported files and cancellation',
-    async () => {
-        const root = await Deno.makeTempDir();
-        const path = join(root, 'worker.md');
-        const signal = new AbortController().signal;
-        const content = '---\nname: wrong\ndescription: custom\n---\nbody';
-        try {
-            await Deno.writeTextFile(path, content);
-            const repair = (await Instructions.checkFile(path, 'worker', signal)).failures[0]
-                ?.repair;
-            await Deno.writeTextFile(path, content + ' changed');
-            await expect(repair?.apply(signal)).rejects.toThrow('changed');
-            const controller = new AbortController();
-            controller.abort(new Error('cancelled'));
-            await expect(repair?.apply(controller.signal)).rejects.toThrow('cancelled');
-            await expect(Instructions.checkFile(path, 'worker', controller.signal)).rejects.toThrow(
-                'cancelled',
-            );
-            await Deno.remove(path);
-            await expect(repair?.apply(signal)).rejects.toThrow();
-            expect(
-                (await Instructions.checkFile(path, 'worker', signal)).failures[0]?.repairable,
-            ).toBe(false);
-            await Deno.mkdir(path);
-            expect(
-                (await Instructions.checkFile(path, 'worker', signal)).failures[0]?.details?.[2]
-                    ?.value,
-            ).toContain('regular file');
-            await expect(repair?.apply(signal)).rejects.toThrow();
-            await Deno.remove(path);
-            const other = join(root, 'other');
-            await Deno.writeTextFile(other, content);
-            await Deno.symlink(other, path);
-            expect(
-                (await Instructions.checkFile(path, 'worker', signal)).failures[0]?.repairable,
-            ).toBe(false);
-            await expect(repair?.apply(signal)).rejects.toThrow();
-            expect(await Deno.readTextFile(other)).toBe(content);
-        } finally {
-            await Deno.remove(root, { recursive: true });
-        }
-    },
-);
+Deno.test('instruction actions guard changed input, unsupported files and cancellation', async () => {
+    const root = await Deno.makeTempDir();
+    const path = join(root, 'worker.md');
+    const signal = new AbortController().signal;
+    const content = '---\nname: wrong\ndescription: custom\n---\nbody';
+    try {
+        await Deno.writeTextFile(path, content);
+        const repair = (await Instructions.checkFile(path, 'worker', signal)).failures[0]?.repair;
+        await Deno.writeTextFile(path, content + ' changed');
+        await expect(repair?.apply(signal)).rejects.toThrow('changed');
+        const controller = new AbortController();
+        controller.abort(new Error('cancelled'));
+        await expect(repair?.apply(controller.signal)).rejects.toThrow('cancelled');
+        await expect(Instructions.checkFile(path, 'worker', controller.signal)).rejects.toThrow(
+            'cancelled',
+        );
+        await Deno.remove(path);
+        await expect(repair?.apply(signal)).rejects.toThrow();
+        expect((await Instructions.checkFile(path, 'worker', signal)).failures[0]?.repairable).toBe(
+            false,
+        );
+        await Deno.mkdir(path);
+        expect(
+            (await Instructions.checkFile(path, 'worker', signal)).failures[0]?.details?.[2]?.value,
+        ).toContain('regular file');
+        await expect(repair?.apply(signal)).rejects.toThrow();
+        await Deno.remove(path);
+        const other = join(root, 'other');
+        await Deno.writeTextFile(other, content);
+        await Deno.symlink(other, path);
+        expect((await Instructions.checkFile(path, 'worker', signal)).failures[0]?.repairable).toBe(
+            false,
+        );
+        await expect(repair?.apply(signal)).rejects.toThrow();
+        expect(await Deno.readTextFile(other)).toBe(content);
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
 
 Deno.test('asset discovery selects only skills and Markdown subagents', async () => {
     const root = await Deno.makeTempDir();
@@ -232,17 +227,17 @@ Deno.test('missing opener preserves a valid name and uses metadata line endings'
         for (const name of ['worker', 'wrong']) {
             const original = `name: ${name}\ndescription: custom\n---\nBody\r\n`;
             await Deno.writeTextFile(path, original);
-            await (
-                await Instructions.checkFile(path, 'worker', signal)
-            ).failures[0]?.repair?.apply(signal);
+            await (await Instructions.checkFile(path, 'worker', signal)).failures[0]?.repair?.apply(
+                signal,
+            );
             expect(await Deno.readTextFile(path)).toBe(
                 `---\nname: ${name === 'worker' ? 'worker' : '"worker"'}\ndescription: custom\n---\nBody\r\n`,
             );
         }
         await Deno.writeTextFile(path, '---\nname: wrong\r\ndescription: custom\n---\nBody\r\n');
-        await (
-            await Instructions.checkFile(path, 'worker', signal)
-        ).failures[0]?.repair?.apply(signal);
+        await (await Instructions.checkFile(path, 'worker', signal)).failures[0]?.repair?.apply(
+            signal,
+        );
         expect(await Deno.readTextFile(path)).toBe(
             '---\nname: "worker"\r\ndescription: custom\n---\nBody\r\n',
         );
@@ -253,68 +248,65 @@ Deno.test('missing opener preserves a valid name and uses metadata line endings'
     }
 });
 
-Deno.test(
-    'instruction discovery reports access errors and propagates cancellation during IO',
-    async () => {
-        const root = await Deno.makeTempDir();
-        const original = { readDir: Deno.readDir, lstat: Deno.lstat, readFile: Deno.readFile };
-        const path = join(root, 'worker.md');
-        const signal = new AbortController().signal;
-        try {
-            Deno.readDir = () => {
-                throw new Deno.errors.PermissionDenied('assets denied');
-            };
-            const report = await Instructions.checkAssets(root, signal);
-            expect(report.failures).toHaveLength(2);
-            expect(report.failures[0]?.details?.[1]?.value).toContain('assets denied');
-            expect(report.failures[0]?.repairable).toBe(false);
-            expect(report.failures[0]?.manualRepair.length).toBeGreaterThan(0);
-            const controller = new AbortController();
-            Deno.readDir = () => {
-                controller.abort(new Error('cancel discovery'));
-                throw controller.signal.reason;
-            };
-            await expect(Instructions.checkAssets(root, controller.signal)).rejects.toThrow(
-                'cancel discovery',
-            );
-            Deno.readDir = original.readDir;
-            await Deno.writeTextFile(path, '---\nname: wrong\ndescription: custom\n---\nbody');
-            const readController = new AbortController();
-            Deno.readFile = () => {
-                readController.abort(new Error('cancel read'));
-                throw readController.signal.reason;
-            };
-            await expect(
-                Instructions.checkFile(path, 'worker', readController.signal),
-            ).rejects.toThrow('cancel read');
-            Deno.readFile = original.readFile;
-            const statController = new AbortController();
-            Deno.lstat = () => {
-                statController.abort(new Error('cancel stat'));
-                return original.lstat(path);
-            };
-            await expect(
-                Instructions.checkFile(path, 'worker', statController.signal),
-            ).rejects.toThrow('cancel stat');
-            Deno.lstat = original.lstat;
-            await Deno.mkdir(join(root, 'directory'));
-            await Deno.symlink(join(root, 'directory'), join(root, 'link'));
-            await Deno.writeTextFile(
-                join(root, 'directory/worker.md'),
-                '---\nname: wrong\ndescription: custom\n---\nbody',
-            );
-            expect(
-                (await Instructions.checkFile(join(root, 'link/worker.md'), 'worker', signal))
-                    .failures[0]?.repairable,
-            ).toBe(false);
-        } finally {
-            Deno.readDir = original.readDir;
-            Deno.lstat = original.lstat;
-            Deno.readFile = original.readFile;
-            await Deno.remove(root, { recursive: true });
-        }
-    },
-);
+Deno.test('instruction discovery reports access errors and propagates cancellation during IO', async () => {
+    const root = await Deno.makeTempDir();
+    const original = { readDir: Deno.readDir, lstat: Deno.lstat, readFile: Deno.readFile };
+    const path = join(root, 'worker.md');
+    const signal = new AbortController().signal;
+    try {
+        Deno.readDir = () => {
+            throw new Deno.errors.PermissionDenied('assets denied');
+        };
+        const report = await Instructions.checkAssets(root, signal);
+        expect(report.failures).toHaveLength(2);
+        expect(report.failures[0]?.details?.[1]?.value).toContain('assets denied');
+        expect(report.failures[0]?.repairable).toBe(false);
+        expect(report.failures[0]?.manualRepair.length).toBeGreaterThan(0);
+        const controller = new AbortController();
+        Deno.readDir = () => {
+            controller.abort(new Error('cancel discovery'));
+            throw controller.signal.reason;
+        };
+        await expect(Instructions.checkAssets(root, controller.signal)).rejects.toThrow(
+            'cancel discovery',
+        );
+        Deno.readDir = original.readDir;
+        await Deno.writeTextFile(path, '---\nname: wrong\ndescription: custom\n---\nbody');
+        const readController = new AbortController();
+        Deno.readFile = () => {
+            readController.abort(new Error('cancel read'));
+            throw readController.signal.reason;
+        };
+        await expect(Instructions.checkFile(path, 'worker', readController.signal)).rejects.toThrow(
+            'cancel read',
+        );
+        Deno.readFile = original.readFile;
+        const statController = new AbortController();
+        Deno.lstat = () => {
+            statController.abort(new Error('cancel stat'));
+            return original.lstat(path);
+        };
+        await expect(Instructions.checkFile(path, 'worker', statController.signal)).rejects.toThrow(
+            'cancel stat',
+        );
+        Deno.lstat = original.lstat;
+        await Deno.mkdir(join(root, 'directory'));
+        await Deno.symlink(join(root, 'directory'), join(root, 'link'));
+        await Deno.writeTextFile(
+            join(root, 'directory/worker.md'),
+            '---\nname: wrong\ndescription: custom\n---\nbody',
+        );
+        expect(
+            (await Instructions.checkFile(join(root, 'link/worker.md'), 'worker', signal))
+                .failures[0]?.repairable,
+        ).toBe(false);
+    } finally {
+        Deno.readDir = original.readDir;
+        Deno.lstat = original.lstat;
+        Deno.readFile = original.readFile;
+        await Deno.remove(root, { recursive: true });
+    }
+});
 
 Deno.test('owned Copilot agent profiles use the name before their native suffix', () => {
     expect(instructionName('agents/worker.agent.md', 'copilot')).toBe('worker');

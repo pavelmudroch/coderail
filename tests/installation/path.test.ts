@@ -257,36 +257,33 @@ Deno.test('terminal confirmation defaults to decline and closes its terminal', (
     }
 });
 
-Deno.test(
-    'PATH defaults tolerate unavailable environment values on supported platforms',
-    async () => {
-        const get = Deno.env.get;
-        const requested: string[] = [];
-        Deno.env.get = (name) => {
-            requested.push(name);
-            return undefined;
-        };
-        try {
-            for (const os of ['windows', 'linux']) {
-                const messages: string[] = [];
-                await setupPath({
-                    bin: '/custom/bin',
-                    os,
-                    report: (message) => messages.push(message),
-                });
-                expect(messages.length).toBe(1);
-                expect(requested).toContain(os === 'windows' ? 'USERPROFILE' : 'HOME');
-                expect(requested).not.toContain(os === 'windows' ? 'HOME' : 'USERPROFILE');
-                requested.length = 0;
-            }
-            await setupPath({ bin: '/custom/bin', report: () => {} });
-            Deno.env.get = (name) =>
-                ({ HOME: '/home/example', SHELL: '/bin/bash', PATH: '/custom/bin' })[
-                    name as 'HOME' | 'SHELL' | 'PATH'
-                ];
-            await setupPath({ bin: '/custom/bin', report: () => {} });
-        } finally {
-            Deno.env.get = get;
+Deno.test('PATH defaults tolerate unavailable environment values on supported platforms', async () => {
+    const get = Deno.env.get;
+    const requested: string[] = [];
+    Deno.env.get = (name) => {
+        requested.push(name);
+        return undefined;
+    };
+    try {
+        for (const os of ['windows', 'linux']) {
+            const messages: string[] = [];
+            await setupPath({
+                bin: '/custom/bin',
+                os,
+                report: (message) => messages.push(message),
+            });
+            expect(messages.length).toBe(1);
+            expect(requested).toContain(os === 'windows' ? 'USERPROFILE' : 'HOME');
+            expect(requested).not.toContain(os === 'windows' ? 'HOME' : 'USERPROFILE');
+            requested.length = 0;
         }
-    },
-);
+        await setupPath({ bin: '/custom/bin', report: () => {} });
+        Deno.env.get = (name) =>
+            ({ HOME: '/home/example', SHELL: '/bin/bash', PATH: '/custom/bin' })[
+                name as 'HOME' | 'SHELL' | 'PATH'
+            ];
+        await setupPath({ bin: '/custom/bin', report: () => {} });
+    } finally {
+        Deno.env.get = get;
+    }
+});

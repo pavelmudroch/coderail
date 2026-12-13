@@ -152,165 +152,155 @@ Deno.test('archive requires a known subcommand and forwards leaf options', async
     expect(await archive.run()).toBeUndefined();
 });
 
-Deno.test(
-    'closed tickets stay readable and reopenable until apply, and cleanup allows highest ID reuse',
-    async () => {
-        const root = await Deno.makeTempDir();
-        const closed = '.coderail/tickets/closed/0002-old.md';
-        const opened = '.coderail/tickets/open/0002-old.md';
-        try {
-            await fixtureGit(root, 'init', '-q');
-            await fixtureGit(root, 'config', 'user.name', 'Archive Tests');
-            await fixtureGit(root, 'config', 'user.email', 'archive@example.test');
-            await write(root, '.coderail/.gitignore', projectIgnoreLines.join('\n') + '\n');
-            const dates =
-                'created_at: "2026-01-01T00:00:00Z"\nupdated_at: "2026-01-01T00:00:00Z"\n';
-            await write(
-                root,
-                closed,
-                `---\nid: "0002"\nslug: "old"\ntitle: "Old"\nstatus: "closed"\nreason: "done"\n${dates}---\n`,
-            );
-            await write(
-                root,
-                '.coderail/tickets/open/0001-first.md',
-                `---\nid: "0001"\nslug: "first"\ntitle: "First"\nstatus: "open"\n${dates}---\n`,
-            );
-            await fixtureGit(root, 'add', '.');
-            await fixtureGit(root, 'commit', '--no-gpg-sign', '-qm', 'Tickets before archiving');
-            expect((await resolveTicket(root, '0002')).status).toBe('closed');
-            expect((await crOutput(root, 'ticket', 'reopen', '0002')).success).toBe(true);
-            expect((await Deno.stat(join(root, opened))).isFile).toBe(true);
-            expect((await crOutput(root, 'ticket', 'close', '--reason=done', '0002')).success).toBe(
-                true,
-            );
-            await fixtureGit(root, 'add', '--', closed);
-            await fixtureGit(root, 'commit', '--no-gpg-sign', '-qm', 'Finish reopened ticket');
-            expect(
-                (await cli(root, 'apply', '--yes', 'id-reuse', 'Closed ticket history')).code,
-            ).toBe(0);
-            await expect(resolveTicket(root, '0002')).rejects.toThrow();
-            expect((await crOutput(root, 'ticket', 'create', 'Reuse')).success).toBe(true);
-            expect((await resolveTicket(root, '0002')).title).toBe('Reuse');
-        } finally {
-            await Deno.remove(root, { recursive: true });
+Deno.test('closed tickets stay readable and reopenable until apply, and cleanup allows highest ID reuse', async () => {
+    const root = await Deno.makeTempDir();
+    const closed = '.coderail/tickets/closed/0002-old.md';
+    const opened = '.coderail/tickets/open/0002-old.md';
+    try {
+        await fixtureGit(root, 'init', '-q');
+        await fixtureGit(root, 'config', 'user.name', 'Archive Tests');
+        await fixtureGit(root, 'config', 'user.email', 'archive@example.test');
+        await write(root, '.coderail/.gitignore', projectIgnoreLines.join('\n') + '\n');
+        const dates = 'created_at: "2026-01-01T00:00:00Z"\nupdated_at: "2026-01-01T00:00:00Z"\n';
+        await write(
+            root,
+            closed,
+            `---\nid: "0002"\nslug: "old"\ntitle: "Old"\nstatus: "closed"\nreason: "done"\n${dates}---\n`,
+        );
+        await write(
+            root,
+            '.coderail/tickets/open/0001-first.md',
+            `---\nid: "0001"\nslug: "first"\ntitle: "First"\nstatus: "open"\n${dates}---\n`,
+        );
+        await fixtureGit(root, 'add', '.');
+        await fixtureGit(root, 'commit', '--no-gpg-sign', '-qm', 'Tickets before archiving');
+        expect((await resolveTicket(root, '0002')).status).toBe('closed');
+        expect((await crOutput(root, 'ticket', 'reopen', '0002')).success).toBe(true);
+        expect((await Deno.stat(join(root, opened))).isFile).toBe(true);
+        expect((await crOutput(root, 'ticket', 'close', '--reason=done', '0002')).success).toBe(
+            true,
+        );
+        await fixtureGit(root, 'add', '--', closed);
+        await fixtureGit(root, 'commit', '--no-gpg-sign', '-qm', 'Finish reopened ticket');
+        expect((await cli(root, 'apply', '--yes', 'id-reuse', 'Closed ticket history')).code).toBe(
+            0,
+        );
+        await expect(resolveTicket(root, '0002')).rejects.toThrow();
+        expect((await crOutput(root, 'ticket', 'create', 'Reuse')).success).toBe(true);
+        expect((await resolveTicket(root, '0002')).title).toBe('Reuse');
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
+
+Deno.test('archive browse CLI passes listing paths to byte-exact reads without affecting source state', async () => {
+    await withArchiveFixture(archiveFiles, async (root) => {
+        const subdirectory = join(root, 'subdirectory');
+        await Deno.mkdir(subdirectory);
+        await Deno.writeTextFile(join(root, 'README.md'), 'edited source checkout');
+        await Deno.writeTextFile(join(root, 'new.txt'), 'staged source change');
+        await fixtureGit(root, 'add', 'new.txt');
+        const index = await Deno.readFile(join(root, '.git', 'index'));
+        const refs = await fixtureGit(root, 'show-ref');
+        const branch = await fixtureGit(root, 'symbolic-ref', 'HEAD');
+        const status = await fixtureGit(root, 'status', '--short', '-uall');
+        const listings = await cli(subdirectory, '--json', 'list');
+        expect(listings.code).toBe(0);
+        expect(JSON.parse(listings.stdout)).toEqual([
+            batch,
+            '2026-11-25_zulu',
+            '2026-11-24_previous',
+        ]);
+        const plans = await cli(root, 'plans', batch, '--json');
+        expect(plans.code).toBe(0);
+        expect(JSON.parse(plans.stdout)).toEqual(expectedPlans);
+        const leadingJsonPlans = await cli(subdirectory, '--json', '--', 'plans', '--', batch);
+        expect(leadingJsonPlans).toMatchObject({ code: 0, stdout: plans.stdout });
+        const humanPlans = await cli(root, 'plans', batch);
+        expect(humanPlans.code).toBe(0);
+        expect(humanPlans.stdout).toContain(`  Parent: ${batch}/plans/parent/IDEA.md\n`);
+        const tickets = await cli(root, '--json', 'tickets', batch);
+        expect(tickets.code).toBe(0);
+        expect(JSON.parse(tickets.stdout)[0]).toEqual({
+            id: '0009',
+            title: 'Small ticket',
+            path: ticketPath,
+        });
+        const trailingJsonTickets = await cli(subdirectory, 'tickets', batch, '--json');
+        expect(trailingJsonTickets).toMatchObject({ code: 0, stdout: tickets.stdout });
+        for (const args of [
+            ['--json', 'read', artifactPath],
+            ['read', artifactPath, '--json'],
+        ]) {
+            const raw = await cliOutput(subdirectory, ...args);
+            expect(raw.code).toBe(0);
+            expect(raw.stdout).toEqual(rawFile);
         }
-    },
-);
+        const humanTickets = await cli(root, 'tickets', batch);
+        expect(humanTickets.code).toBe(0);
+        expect(humanTickets.stdout).toContain(`0009  Small ticket  ${ticketPath}\n`);
+        const paths: string[] = [
+            `${JSON.parse(listings.stdout)[0]}/README.md`,
+            ...JSON.parse(plans.stdout).flatMap((plan: (typeof expectedPlans)[number]) => [
+                plan.path,
+                ...plan.artifacts,
+            ]),
+            ...JSON.parse(tickets.stdout).map((ticket: { path: string }) => ticket.path),
+        ];
+        const reads = await Promise.all(paths.map((path) => cliOutput(root, 'read', path)));
+        for (const [index, result] of reads.entries()) {
+            expect(result.code).toBe(0);
+            expect(result.stderr).toEqual(new Uint8Array());
+            const content = archiveFiles[paths[index] as keyof typeof archiveFiles];
+            expect(result.stdout).toEqual(
+                typeof content === 'string' ? new TextEncoder().encode(content) : content,
+            );
+        }
+        const errors = await Promise.all([
+            cli(root, 'read', '2026-11-24_missing/README.md'),
+            cli(root, 'read', `${batch}/missing.md`),
+            cli(root, 'read', `${batch}/plans`),
+            cli(root, 'read', `${batch}/../README.md`),
+        ]);
+        for (const [index, message] of [
+            'Unknown archive batch',
+            'was not found',
+            'is a directory',
+            'must stay within one batch',
+        ].entries()) {
+            expect(errors[index]?.code).toBe(1);
+            expect(errors[index]?.stdout).toBe('');
+            expect(errors[index]?.stderr).toContain(message);
+        }
+        expect(await fixtureGit(root, 'show-ref')).toBe(refs);
+        expect(await fixtureGit(root, 'symbolic-ref', 'HEAD')).toBe(branch);
+        expect(await Deno.readFile(join(root, '.git', 'index'))).toEqual(index);
+        expect(await fixtureGit(root, 'status', '--short', '-uall')).toBe(status);
+        expect(await Deno.readTextFile(join(root, 'README.md'))).toBe('edited source checkout');
+        expect(await Deno.readTextFile(join(root, 'new.txt'))).toBe('staged source change');
+        await fixtureGit(root, 'update-ref', '-d', 'refs/heads/coderail/archive-history');
+        expect(await cli(root, 'list', '--json')).toMatchObject({ code: 0, stdout: '[]\n' });
+    });
+});
 
-Deno.test(
-    'archive browse CLI passes listing paths to byte-exact reads without affecting source state',
-    async () => {
-        await withArchiveFixture(archiveFiles, async (root) => {
-            const subdirectory = join(root, 'subdirectory');
-            await Deno.mkdir(subdirectory);
-            await Deno.writeTextFile(join(root, 'README.md'), 'edited source checkout');
-            await Deno.writeTextFile(join(root, 'new.txt'), 'staged source change');
-            await fixtureGit(root, 'add', 'new.txt');
-            const index = await Deno.readFile(join(root, '.git', 'index'));
-            const refs = await fixtureGit(root, 'show-ref');
-            const branch = await fixtureGit(root, 'symbolic-ref', 'HEAD');
-            const status = await fixtureGit(root, 'status', '--short', '-uall');
-            const listings = await cli(subdirectory, '--json', 'list');
-            expect(listings.code).toBe(0);
-            expect(JSON.parse(listings.stdout)).toEqual([
-                batch,
-                '2026-11-25_zulu',
-                '2026-11-24_previous',
-            ]);
-            const plans = await cli(root, 'plans', batch, '--json');
-            expect(plans.code).toBe(0);
-            expect(JSON.parse(plans.stdout)).toEqual(expectedPlans);
-            const leadingJsonPlans = await cli(subdirectory, '--json', '--', 'plans', '--', batch);
-            expect(leadingJsonPlans).toMatchObject({ code: 0, stdout: plans.stdout });
-            const humanPlans = await cli(root, 'plans', batch);
-            expect(humanPlans.code).toBe(0);
-            expect(humanPlans.stdout).toContain(`  Parent: ${batch}/plans/parent/IDEA.md\n`);
-            const tickets = await cli(root, '--json', 'tickets', batch);
-            expect(tickets.code).toBe(0);
-            expect(JSON.parse(tickets.stdout)[0]).toEqual({
-                id: '0009',
-                title: 'Small ticket',
-                path: ticketPath,
-            });
-            const trailingJsonTickets = await cli(subdirectory, 'tickets', batch, '--json');
-            expect(trailingJsonTickets).toMatchObject({ code: 0, stdout: tickets.stdout });
-            for (const args of [
-                ['--json', 'read', artifactPath],
-                ['read', artifactPath, '--json'],
-            ]) {
-                const raw = await cliOutput(subdirectory, ...args);
-                expect(raw.code).toBe(0);
-                expect(raw.stdout).toEqual(rawFile);
-            }
-            const humanTickets = await cli(root, 'tickets', batch);
-            expect(humanTickets.code).toBe(0);
-            expect(humanTickets.stdout).toContain(`0009  Small ticket  ${ticketPath}\n`);
-            const paths: string[] = [
-                `${JSON.parse(listings.stdout)[0]}/README.md`,
-                ...JSON.parse(plans.stdout).flatMap((plan: (typeof expectedPlans)[number]) => [
-                    plan.path,
-                    ...plan.artifacts,
-                ]),
-                ...JSON.parse(tickets.stdout).map((ticket: { path: string }) => ticket.path),
-            ];
-            const reads = await Promise.all(paths.map((path) => cliOutput(root, 'read', path)));
-            for (const [index, result] of reads.entries()) {
-                expect(result.code).toBe(0);
-                expect(result.stderr).toEqual(new Uint8Array());
-                const content = archiveFiles[paths[index] as keyof typeof archiveFiles];
-                expect(result.stdout).toEqual(
-                    typeof content === 'string' ? new TextEncoder().encode(content) : content,
-                );
-            }
-            const errors = await Promise.all([
-                cli(root, 'read', '2026-11-24_missing/README.md'),
-                cli(root, 'read', `${batch}/missing.md`),
-                cli(root, 'read', `${batch}/plans`),
-                cli(root, 'read', `${batch}/../README.md`),
-            ]);
-            for (const [index, message] of [
-                'Unknown archive batch',
-                'was not found',
-                'is a directory',
-                'must stay within one batch',
-            ].entries()) {
-                expect(errors[index]?.code).toBe(1);
-                expect(errors[index]?.stdout).toBe('');
-                expect(errors[index]?.stderr).toContain(message);
-            }
-            expect(await fixtureGit(root, 'show-ref')).toBe(refs);
-            expect(await fixtureGit(root, 'symbolic-ref', 'HEAD')).toBe(branch);
-            expect(await Deno.readFile(join(root, '.git', 'index'))).toEqual(index);
-            expect(await fixtureGit(root, 'status', '--short', '-uall')).toBe(status);
-            expect(await Deno.readTextFile(join(root, 'README.md'))).toBe('edited source checkout');
-            expect(await Deno.readTextFile(join(root, 'new.txt'))).toBe('staged source change');
-            await fixtureGit(root, 'update-ref', '-d', 'refs/heads/coderail/archive-history');
-            expect(await cli(root, 'list', '--json')).toMatchObject({ code: 0, stdout: '[]\n' });
-        });
-    },
-);
+Deno.test('archive browsing discovers the Git repository from the command working directory', async () => {
+    await withArchiveFixture(archiveFiles, async (root) => {
+        await Deno.mkdir(join(root, '.coderail'));
+        const nested = join(root, 'nested');
+        await Deno.mkdir(nested);
+        await fixtureGit(nested, 'init', '-q');
+        const nestedDirectory = join(nested, 'subdirectory');
+        await Deno.mkdir(nestedDirectory);
 
-Deno.test(
-    'archive browsing discovers the Git repository from the command working directory',
-    async () => {
-        await withArchiveFixture(archiveFiles, async (root) => {
-            await Deno.mkdir(join(root, '.coderail'));
-            const nested = join(root, 'nested');
-            await Deno.mkdir(nested);
-            await fixtureGit(nested, 'init', '-q');
-            const nestedDirectory = join(nested, 'subdirectory');
-            await Deno.mkdir(nestedDirectory);
+        const outer = await cli(root, '--json', 'list');
+        expect(outer.code).toBe(0);
+        expect(JSON.parse(outer.stdout)).toContain(batch);
 
-            const outer = await cli(root, '--json', 'list');
-            expect(outer.code).toBe(0);
-            expect(JSON.parse(outer.stdout)).toContain(batch);
-
-            const inner = await cli(nestedDirectory, '--json', 'list');
-            expect(inner.code).toBe(0);
-            expect(JSON.parse(inner.stdout)).toEqual([]);
-            const missing = await cli(nestedDirectory, 'read', `${batch}/README.md`);
-            expect(missing).toMatchObject({ code: 1, stdout: '' });
-            expect(missing.stderr).toContain(`Unknown archive batch "${batch}"`);
-        });
-    },
-);
+        const inner = await cli(nestedDirectory, '--json', 'list');
+        expect(inner.code).toBe(0);
+        expect(JSON.parse(inner.stdout)).toEqual([]);
+        const missing = await cli(nestedDirectory, 'read', `${batch}/README.md`);
+        expect(missing).toMatchObject({ code: 1, stdout: '' });
+        expect(missing.stderr).toContain(`Unknown archive batch "${batch}"`);
+    });
+});

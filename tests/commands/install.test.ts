@@ -190,22 +190,19 @@ async function setupInstall(local = false): Promise<InstallFixture> {
     };
 }
 
-Deno.test(
-    'Install creates a missing home, selects the default, and updates tracked files',
-    async () => {
-        await using fixture = await setupInstall();
-        await fixture.run();
-        expect(fixture.names).toEqual(['codex']);
-        expect(fixture.errors).toEqual([]);
-        expect(await Deno.readTextFile(join(fixture.home, 'nested/a'))).toBe('A');
-        fixture.files[0] = { path: 'nested/a', content: new TextEncoder().encode('updated') };
-        await fixture.run(['claude']);
-        expect(await Deno.readTextFile(join(fixture.home, 'nested/a'))).toBe('updated');
-        const manifest = await InstallManifest.load(fixture.manifestPath);
-        expect(manifest).toEqual(await InstallManifest.capture(fixture.home, ['nested/a', 'b']));
-        expect(fixture.errors).toEqual([]);
-    },
-);
+Deno.test('Install creates a missing home, selects the default, and updates tracked files', async () => {
+    await using fixture = await setupInstall();
+    await fixture.run();
+    expect(fixture.names).toEqual(['codex']);
+    expect(fixture.errors).toEqual([]);
+    expect(await Deno.readTextFile(join(fixture.home, 'nested/a'))).toBe('A');
+    fixture.files[0] = { path: 'nested/a', content: new TextEncoder().encode('updated') };
+    await fixture.run(['claude']);
+    expect(await Deno.readTextFile(join(fixture.home, 'nested/a'))).toBe('updated');
+    const manifest = await InstallManifest.load(fixture.manifestPath);
+    expect(manifest).toEqual(await InstallManifest.capture(fixture.home, ['nested/a', 'b']));
+    expect(fixture.errors).toEqual([]);
+});
 
 Deno.test('Install validates explicit and default harnesses', async () => {
     await using fixture = await setupInstall();
@@ -218,134 +215,119 @@ Deno.test('Install validates explicit and default harnesses', async () => {
 });
 
 for (const local of [false, true]) {
-    Deno.test(
-        `${local ? 'Local' : 'Global'} Install plans all files before writing and protects untracked destinations`,
-        async () => {
-            await using fixture = await setupInstall(local);
-            await Deno.mkdir(fixture.home);
-            await Deno.writeTextFile(join(fixture.home, 'b'), 'user');
-            await fixture.run();
-            expect(fixture.errors).toHaveLength(1);
-            await expect(Deno.stat(join(fixture.home, 'nested/a'))).rejects.toBeInstanceOf(
-                Deno.errors.NotFound,
-            );
-            expect(await InstallManifest.load(fixture.manifestPath)).toBeNull();
-            await fixture.run(['--force', '--no']);
-            expect(await Deno.readTextFile(join(fixture.home, 'b'))).toBe('user');
-            expect(
-                (await InstallManifest.load(fixture.manifestPath))?.files.map((file) => file.path),
-            ).toEqual(['nested/a']);
-            await fixture.run(['--force', '--yes']);
-            expect(await Deno.readTextFile(join(fixture.home, 'b'))).toBe('B');
-        },
-    );
-}
-
-for (const local of [false, true]) {
-    Deno.test(
-        `${local ? 'Local' : 'Global'} Install preserves skipped checksums and entries absent from new translations`,
-        async () => {
-            await using fixture = await setupInstall(local);
-            await fixture.run();
-            const before = await InstallManifest.load(fixture.manifestPath);
-            await Deno.writeTextFile(join(fixture.home, 'nested/a'), 'user');
-            fixture.files.pop();
-            await fixture.run();
-            expect(fixture.errors).toHaveLength(1);
-            await fixture.run(['--force', '--no']);
-            expect(await InstallManifest.load(fixture.manifestPath)).toEqual(before);
-            expect(fixture.messages).toContainEqual(['No instructions installed for codex.']);
-            const prompts: string[] = [];
-            Log.confirm = (message): boolean => {
-                prompts.push(message);
-                return false;
-            };
-            await fixture.run(['--force']);
-            expect(await Deno.readTextFile(join(fixture.home, 'nested/a'))).toBe('user');
-            Log.confirm = (): boolean => true;
-            await fixture.run(['--force']);
-            expect(prompts).toHaveLength(1);
-            expect(await Deno.readTextFile(join(fixture.home, 'nested/a'))).toBe('A');
-            expect((await InstallManifest.load(fixture.manifestPath))?.files).toHaveLength(2);
-        },
-    );
-}
-
-Deno.test(
-    'Install rejects unsafe, duplicate, reserved, and conflicting translated paths before writing',
-    async () => {
-        await using fixture = await setupInstall();
-        for (const paths of [
-            ['../outside'],
-            ['/absolute'],
-            ['a/../b'],
-            ['a\\b'],
-            ['a', 'a'],
-            ['a', 'a/b'],
-            [Path.INSTALL_MANIFEST_NAME],
-            [`${Path.INSTALL_MANIFEST_NAME}/a`],
-        ]) {
-            fixture.files.splice(
-                0,
-                fixture.files.length,
-                ...paths.map((path) => ({ path, content: new Uint8Array() })),
-            );
-            await fixture.run(['--force', '--yes']);
-            await expect(Deno.stat(fixture.home)).rejects.toBeInstanceOf(Deno.errors.NotFound);
-        }
-        expect(fixture.errors).toHaveLength(8);
-    },
-);
-
-Deno.test(
-    'Install rejects symlinks, directories at destinations, and symlink manifests',
-    async () => {
-        await using fixture = await setupInstall();
+    Deno.test(`${local ? 'Local' : 'Global'} Install plans all files before writing and protects untracked destinations`, async () => {
+        await using fixture = await setupInstall(local);
         await Deno.mkdir(fixture.home);
-        const outside = join(fixture.root, 'outside');
-        await Deno.mkdir(outside);
-        await Deno.symlink(outside, join(fixture.home, 'nested'));
-        await fixture.run(['--force', '--yes']);
-        await expect(Deno.stat(join(outside, 'a'))).rejects.toBeInstanceOf(Deno.errors.NotFound);
-        await Deno.remove(join(fixture.home, 'nested'));
-        await Deno.mkdir(join(fixture.home, 'b'));
-        await fixture.run(['--force', '--yes']);
-        await expect(Deno.stat(join(fixture.home, 'nested'))).rejects.toBeInstanceOf(
+        await Deno.writeTextFile(join(fixture.home, 'b'), 'user');
+        await fixture.run();
+        expect(fixture.errors).toHaveLength(1);
+        await expect(Deno.stat(join(fixture.home, 'nested/a'))).rejects.toBeInstanceOf(
             Deno.errors.NotFound,
         );
-        await Deno.remove(join(fixture.home, 'b'));
-        await Deno.writeTextFile(join(outside, 'manifest'), '{}');
-        await Deno.symlink(join(outside, 'manifest'), fixture.manifestPath);
-        await fixture.run(['--force', '--yes']);
-        expect(fixture.errors).toHaveLength(3);
-        expect(await Deno.readTextFile(join(outside, 'manifest'))).toBe('{}');
-    },
-);
-
-Deno.test(
-    'Install persists successful writes after a later failure and aggregates persistence errors',
-    async () => {
-        await using fixture = await setupInstall();
-        const write = Fs.write;
-        Fs.write = (path, content): Promise<void> => {
-            if (path === join(fixture.home, 'b')) {
-                return Promise.reject(new Error('write failed'));
-            }
-            return write(path, content);
-        };
-        await fixture.run();
+        expect(await InstallManifest.load(fixture.manifestPath)).toBeNull();
+        await fixture.run(['--force', '--no']);
+        expect(await Deno.readTextFile(join(fixture.home, 'b'))).toBe('user');
         expect(
             (await InstallManifest.load(fixture.manifestPath))?.files.map((file) => file.path),
         ).toEqual(['nested/a']);
-        const failure = fixture.errors[0]?.[1];
-        expect(failure).toBeInstanceOf(AggregateError);
-        InstallManifest.save = (): Promise<void> => Promise.reject(new Error('save failed'));
+        await fixture.run(['--force', '--yes']);
+        expect(await Deno.readTextFile(join(fixture.home, 'b'))).toBe('B');
+    });
+}
+
+for (const local of [false, true]) {
+    Deno.test(`${local ? 'Local' : 'Global'} Install preserves skipped checksums and entries absent from new translations`, async () => {
+        await using fixture = await setupInstall(local);
         await fixture.run();
-        const combined = fixture.errors[1]?.[1];
-        expect(combined).toBeInstanceOf(AggregateError);
-        expect((combined as AggregateError).errors).toHaveLength(2);
-    },
-);
+        const before = await InstallManifest.load(fixture.manifestPath);
+        await Deno.writeTextFile(join(fixture.home, 'nested/a'), 'user');
+        fixture.files.pop();
+        await fixture.run();
+        expect(fixture.errors).toHaveLength(1);
+        await fixture.run(['--force', '--no']);
+        expect(await InstallManifest.load(fixture.manifestPath)).toEqual(before);
+        expect(fixture.messages).toContainEqual(['No instructions installed for codex.']);
+        const prompts: string[] = [];
+        Log.confirm = (message): boolean => {
+            prompts.push(message);
+            return false;
+        };
+        await fixture.run(['--force']);
+        expect(await Deno.readTextFile(join(fixture.home, 'nested/a'))).toBe('user');
+        Log.confirm = (): boolean => true;
+        await fixture.run(['--force']);
+        expect(prompts).toHaveLength(1);
+        expect(await Deno.readTextFile(join(fixture.home, 'nested/a'))).toBe('A');
+        expect((await InstallManifest.load(fixture.manifestPath))?.files).toHaveLength(2);
+    });
+}
+
+Deno.test('Install rejects unsafe, duplicate, reserved, and conflicting translated paths before writing', async () => {
+    await using fixture = await setupInstall();
+    for (const paths of [
+        ['../outside'],
+        ['/absolute'],
+        ['a/../b'],
+        ['a\\b'],
+        ['a', 'a'],
+        ['a', 'a/b'],
+        [Path.INSTALL_MANIFEST_NAME],
+        [`${Path.INSTALL_MANIFEST_NAME}/a`],
+    ]) {
+        fixture.files.splice(
+            0,
+            fixture.files.length,
+            ...paths.map((path) => ({ path, content: new Uint8Array() })),
+        );
+        await fixture.run(['--force', '--yes']);
+        await expect(Deno.stat(fixture.home)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+    }
+    expect(fixture.errors).toHaveLength(8);
+});
+
+Deno.test('Install rejects symlinks, directories at destinations, and symlink manifests', async () => {
+    await using fixture = await setupInstall();
+    await Deno.mkdir(fixture.home);
+    const outside = join(fixture.root, 'outside');
+    await Deno.mkdir(outside);
+    await Deno.symlink(outside, join(fixture.home, 'nested'));
+    await fixture.run(['--force', '--yes']);
+    await expect(Deno.stat(join(outside, 'a'))).rejects.toBeInstanceOf(Deno.errors.NotFound);
+    await Deno.remove(join(fixture.home, 'nested'));
+    await Deno.mkdir(join(fixture.home, 'b'));
+    await fixture.run(['--force', '--yes']);
+    await expect(Deno.stat(join(fixture.home, 'nested'))).rejects.toBeInstanceOf(
+        Deno.errors.NotFound,
+    );
+    await Deno.remove(join(fixture.home, 'b'));
+    await Deno.writeTextFile(join(outside, 'manifest'), '{}');
+    await Deno.symlink(join(outside, 'manifest'), fixture.manifestPath);
+    await fixture.run(['--force', '--yes']);
+    expect(fixture.errors).toHaveLength(3);
+    expect(await Deno.readTextFile(join(outside, 'manifest'))).toBe('{}');
+});
+
+Deno.test('Install persists successful writes after a later failure and aggregates persistence errors', async () => {
+    await using fixture = await setupInstall();
+    const write = Fs.write;
+    Fs.write = (path, content): Promise<void> => {
+        if (path === join(fixture.home, 'b')) {
+            return Promise.reject(new Error('write failed'));
+        }
+        return write(path, content);
+    };
+    await fixture.run();
+    expect(
+        (await InstallManifest.load(fixture.manifestPath))?.files.map((file) => file.path),
+    ).toEqual(['nested/a']);
+    const failure = fixture.errors[0]?.[1];
+    expect(failure).toBeInstanceOf(AggregateError);
+    InstallManifest.save = (): Promise<void> => Promise.reject(new Error('save failed'));
+    await fixture.run();
+    const combined = fixture.errors[1]?.[1];
+    expect(combined).toBeInstanceOf(AggregateError);
+    expect((combined as AggregateError).errors).toHaveLength(2);
+});
 
 Deno.test('Install leaves files untouched after translation failure', async () => {
     await using fixture = await setupInstall();
@@ -412,48 +394,39 @@ Deno.test('Install reports filesystem inspection errors without writing files', 
     await expect(Deno.stat(fixture.home)).rejects.toBeInstanceOf(Deno.errors.NotFound);
 });
 
-Deno.test(
-    'Install restores missing tracked files and rejects conflicts with retained manifest paths',
-    async () => {
-        await using fixture = await setupInstall();
-        await fixture.run();
-        await Deno.remove(join(fixture.home, 'nested/a'));
-        await fixture.run();
-        expect(await Deno.readTextFile(join(fixture.home, 'nested/a'))).toBe('A');
-        await Deno.remove(join(fixture.home, 'nested'), { recursive: true });
-        fixture.files.splice(0, fixture.files.length, {
-            path: 'nested',
-            content: new TextEncoder().encode('replacement'),
-        });
-        await fixture.run(['--force', '--yes']);
-        expect(fixture.errors).toHaveLength(1);
-        expect(
-            (await InstallManifest.load(fixture.manifestPath))?.files.map((file) => file.path),
-        ).toEqual(['nested/a', 'b']);
-        await expect(Deno.stat(join(fixture.home, 'nested'))).rejects.toBeInstanceOf(
-            Deno.errors.NotFound,
-        );
-    },
-);
+Deno.test('Install restores missing tracked files and rejects conflicts with retained manifest paths', async () => {
+    await using fixture = await setupInstall();
+    await fixture.run();
+    await Deno.remove(join(fixture.home, 'nested/a'));
+    await fixture.run();
+    expect(await Deno.readTextFile(join(fixture.home, 'nested/a'))).toBe('A');
+    await Deno.remove(join(fixture.home, 'nested'), { recursive: true });
+    fixture.files.splice(0, fixture.files.length, {
+        path: 'nested',
+        content: new TextEncoder().encode('replacement'),
+    });
+    await fixture.run(['--force', '--yes']);
+    expect(fixture.errors).toHaveLength(1);
+    expect(
+        (await InstallManifest.load(fixture.manifestPath))?.files.map((file) => file.path),
+    ).toEqual(['nested/a', 'b']);
+    await expect(Deno.stat(join(fixture.home, 'nested'))).rejects.toBeInstanceOf(
+        Deno.errors.NotFound,
+    );
+});
 
-Deno.test(
-    'Install reads the runtime resource root for source and flattened distributions',
-    async () => {
-        for (const layout of ['assets', 'distribution']) {
-            await using fixture = await setupInstall();
-            const resourceRoot = join(fixture.root, layout);
-            await Deno.mkdir(resourceRoot);
-            await Deno.rename(
-                join(fixture.root, 'instructions'),
-                join(resourceRoot, 'instructions'),
-            );
-            fixture.context.context.resourceRoot = resourceRoot;
-            await fixture.run();
-            expect(fixture.errors).toEqual([]);
-            expect(await Deno.readTextFile(join(fixture.home, 'b'))).toBe('B');
-        }
-    },
-);
+Deno.test('Install reads the runtime resource root for source and flattened distributions', async () => {
+    for (const layout of ['assets', 'distribution']) {
+        await using fixture = await setupInstall();
+        const resourceRoot = join(fixture.root, layout);
+        await Deno.mkdir(resourceRoot);
+        await Deno.rename(join(fixture.root, 'instructions'), join(resourceRoot, 'instructions'));
+        fixture.context.context.resourceRoot = resourceRoot;
+        await fixture.run();
+        expect(fixture.errors).toEqual([]);
+        expect(await Deno.readTextFile(join(fixture.home, 'b'))).toBe('B');
+    }
+});
 
 Deno.test('Install accepts only valueless --local and documents it', () => {
     const command = new Install();
@@ -464,48 +437,42 @@ Deno.test('Install accepts only valueless --local and documents it', () => {
     expect(command.getUsage()).not.toContain('--self');
 });
 
-Deno.test(
-    'Install rejects uninitialized local execution before constructing connectors',
-    async () => {
-        await using fixture = await setupInstall();
-        const get = Harness.get;
-        let calls = 0;
-        Harness.get = () => {
-            calls++;
-            return null;
-        };
-        await expect(fixture.run(['--local', 'codex'])).rejects.toThrow('cr init');
-        expect(calls).toBe(0);
-        await expect(Deno.stat(fixture.home)).rejects.toBeInstanceOf(Deno.errors.NotFound);
-        Harness.get = get;
-    },
-);
+Deno.test('Install rejects uninitialized local execution before constructing connectors', async () => {
+    await using fixture = await setupInstall();
+    const get = Harness.get;
+    let calls = 0;
+    Harness.get = () => {
+        calls++;
+        return null;
+    };
+    await expect(fixture.run(['--local', 'codex'])).rejects.toThrow('cr init');
+    expect(calls).toBe(0);
+    await expect(Deno.stat(fixture.home)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+    Harness.get = get;
+});
 
-Deno.test(
-    'Install passes one discovered local target to explicit and default harnesses',
-    async () => {
-        await using fixture = await setupInstall();
-        fixture.context.context.repositoryRoot = fixture.root;
-        fixture.context.context.currentWorkingDirectory = join(fixture.root, 'nested');
-        const get = Harness.get;
-        const targets: unknown[] = [];
-        Harness.get = (name, target) => {
-            targets.push(target);
-            return get(name, target);
-        };
-        await fixture.run(['--local']);
-        await fixture.run(['--local', 'codex', 'claude']);
-        expect(targets).toEqual(Array(3).fill({ scope: 'local', projectRoot: fixture.root }));
-        targets.length = 0;
-        await fixture.run([]);
-        await fixture.run(['codex', 'claude']);
-        expect(targets).toEqual(Array(3).fill({ scope: 'global' }));
-        for (const args of [['--local', 'unknown'], ['--local']]) {
-            fixture.context.configuration.defaultHarness = undefined;
-            await expect(fixture.run(args)).rejects.toBeInstanceOf(UsageError);
-        }
-    },
-);
+Deno.test('Install passes one discovered local target to explicit and default harnesses', async () => {
+    await using fixture = await setupInstall();
+    fixture.context.context.repositoryRoot = fixture.root;
+    fixture.context.context.currentWorkingDirectory = join(fixture.root, 'nested');
+    const get = Harness.get;
+    const targets: unknown[] = [];
+    Harness.get = (name, target) => {
+        targets.push(target);
+        return get(name, target);
+    };
+    await fixture.run(['--local']);
+    await fixture.run(['--local', 'codex', 'claude']);
+    expect(targets).toEqual(Array(3).fill({ scope: 'local', projectRoot: fixture.root }));
+    targets.length = 0;
+    await fixture.run([]);
+    await fixture.run(['codex', 'claude']);
+    expect(targets).toEqual(Array(3).fill({ scope: 'global' }));
+    for (const args of [['--local', 'unknown'], ['--local']]) {
+        fixture.context.configuration.defaultHarness = undefined;
+        await expect(fixture.run(args)).rejects.toBeInstanceOf(UsageError);
+    }
+});
 
 Deno.test('Local commands discover the nearest project using global cwd', async () => {
     await using fixture = await setupInstall();
@@ -545,236 +512,216 @@ Deno.test('Local commands discover the nearest project using global cwd', async 
     }
 });
 
-Deno.test(
-    'Install skips absent general instructions and leaves empty bundles unchanged',
-    async () => {
-        await using fixture = await setupInstall();
-        await fixture.run();
-        const manifest = await Deno.readFile(fixture.manifestPath);
-        const get = Harness.get;
-        Harness.get = (name, target) => {
-            const connector = get(name, target);
-            if (connector) {
-                connector.translateGlobalInstructions = () => {
-                    throw new Error('unexpected translation');
-                };
-            }
-            return connector;
-        };
-        await Deno.remove(join(fixture.root, 'instructions'), { recursive: true });
-        await fixture.run();
-        expect(fixture.errors).toEqual([]);
-        expect(await Deno.readFile(fixture.manifestPath)).toEqual(manifest);
-        expect(await Deno.readTextFile(join(fixture.home, 'b'))).toBe('B');
-        await Deno.remove(fixture.home, { recursive: true });
-        await fixture.run();
-        expect(fixture.errors).toEqual([]);
-        await expect(Deno.stat(fixture.home)).rejects.toBeInstanceOf(Deno.errors.NotFound);
-    },
-);
+Deno.test('Install skips absent general instructions and leaves empty bundles unchanged', async () => {
+    await using fixture = await setupInstall();
+    await fixture.run();
+    const manifest = await Deno.readFile(fixture.manifestPath);
+    const get = Harness.get;
+    Harness.get = (name, target) => {
+        const connector = get(name, target);
+        if (connector) {
+            connector.translateGlobalInstructions = () => {
+                throw new Error('unexpected translation');
+            };
+        }
+        return connector;
+    };
+    await Deno.remove(join(fixture.root, 'instructions'), { recursive: true });
+    await fixture.run();
+    expect(fixture.errors).toEqual([]);
+    expect(await Deno.readFile(fixture.manifestPath)).toEqual(manifest);
+    expect(await Deno.readTextFile(join(fixture.home, 'b'))).toBe('B');
+    await Deno.remove(fixture.home, { recursive: true });
+    await fixture.run();
+    expect(fixture.errors).toEqual([]);
+    await expect(Deno.stat(fixture.home)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+});
 
-Deno.test(
-    'Install rejects later translation and inspection failures before changing existing bytes',
-    async () => {
-        await using fixture = await setupInstall();
-        await fixture.run();
-        const manifest = await Deno.readFile(fixture.manifestPath);
-        await Deno.mkdir(join(fixture.root, 'instructions/skills/valid'));
-        const get = Harness.get;
-        Harness.get = (name, target) => {
-            const connector = get(name, target);
-            if (connector) {
-                connector.translateSkill = () =>
-                    Promise.resolve([{ path: 'b', content: new Uint8Array([0]) }]);
-                connector.translateGlobalInstructions = () =>
-                    Promise.reject(new Error('later translation'));
-            }
-            return connector;
-        };
-        await fixture.run(['--force', '--yes']);
-        expect(fixture.errors).toHaveLength(1);
-        expect(await Deno.readTextFile(join(fixture.home, 'b'))).toBe('B');
-        expect(await Deno.readFile(fixture.manifestPath)).toEqual(manifest);
-        Harness.get = get;
-        fixture.files[0] = { path: 'b', content: new Uint8Array([0]) };
-        fixture.files[1] = { path: 'blocked/file', content: new Uint8Array([0]) };
-        await Deno.writeTextFile(join(fixture.home, 'blocked'), 'keep');
-        await fixture.run(['--force', '--yes']);
-        expect(fixture.errors).toHaveLength(2);
-        expect(await Deno.readTextFile(join(fixture.home, 'b'))).toBe('B');
-        expect(await Deno.readFile(fixture.manifestPath)).toEqual(manifest);
-    },
-);
+Deno.test('Install rejects later translation and inspection failures before changing existing bytes', async () => {
+    await using fixture = await setupInstall();
+    await fixture.run();
+    const manifest = await Deno.readFile(fixture.manifestPath);
+    await Deno.mkdir(join(fixture.root, 'instructions/skills/valid'));
+    const get = Harness.get;
+    Harness.get = (name, target) => {
+        const connector = get(name, target);
+        if (connector) {
+            connector.translateSkill = () =>
+                Promise.resolve([{ path: 'b', content: new Uint8Array([0]) }]);
+            connector.translateGlobalInstructions = () =>
+                Promise.reject(new Error('later translation'));
+        }
+        return connector;
+    };
+    await fixture.run(['--force', '--yes']);
+    expect(fixture.errors).toHaveLength(1);
+    expect(await Deno.readTextFile(join(fixture.home, 'b'))).toBe('B');
+    expect(await Deno.readFile(fixture.manifestPath)).toEqual(manifest);
+    Harness.get = get;
+    fixture.files[0] = { path: 'b', content: new Uint8Array([0]) };
+    fixture.files[1] = { path: 'blocked/file', content: new Uint8Array([0]) };
+    await Deno.writeTextFile(join(fixture.home, 'blocked'), 'keep');
+    await fixture.run(['--force', '--yes']);
+    expect(fixture.errors).toHaveLength(2);
+    expect(await Deno.readTextFile(join(fixture.home, 'b'))).toBe('B');
+    expect(await Deno.readFile(fixture.manifestPath)).toEqual(manifest);
+});
 
-Deno.test(
-    'Real Claude installs isolated global and project bundles and safely round trips',
-    async () => {
-        const get = Harness.get;
-        await using fixture = await setupInstall();
-        Harness.get = get;
-        const originalOverride = Deno.env.get('CLAUDE_CONFIG_DIR');
-        const globalHome = join(fixture.root, 'global-claude');
-        Deno.env.set('CLAUDE_CONFIG_DIR', globalHome);
-        try {
-            const instructions = join(fixture.root, 'instructions');
-            await Deno.mkdir(join(instructions, 'skills/example/nested'), { recursive: true });
-            await Deno.mkdir(join(instructions, 'agents/review'));
-            const skill = '---\nname: example\ndescription: Example\n---\n<skill>missing</skill>';
-            await Deno.writeTextFile(join(instructions, 'skills/example/SKILL.md'), skill);
-            await Deno.writeTextFile(
-                join(instructions, 'skills/example/nested/help.txt'),
-                '<skill>example</skill>',
-            );
-            const binary = new Uint8Array([0, 255, 137]);
-            await Deno.writeFile(join(instructions, 'skills/example/nested/image.png'), binary);
+Deno.test('Real Claude installs isolated global and project bundles and safely round trips', async () => {
+    const get = Harness.get;
+    await using fixture = await setupInstall();
+    Harness.get = get;
+    const originalOverride = Deno.env.get('CLAUDE_CONFIG_DIR');
+    const globalHome = join(fixture.root, 'global-claude');
+    Deno.env.set('CLAUDE_CONFIG_DIR', globalHome);
+    try {
+        const instructions = join(fixture.root, 'instructions');
+        await Deno.mkdir(join(instructions, 'skills/example/nested'), { recursive: true });
+        await Deno.mkdir(join(instructions, 'agents/review'));
+        const skill = '---\nname: example\ndescription: Example\n---\n<skill>missing</skill>';
+        await Deno.writeTextFile(join(instructions, 'skills/example/SKILL.md'), skill);
+        await Deno.writeTextFile(
+            join(instructions, 'skills/example/nested/help.txt'),
+            '<skill>example</skill>',
+        );
+        const binary = new Uint8Array([0, 255, 137]);
+        await Deno.writeFile(join(instructions, 'skills/example/nested/image.png'), binary);
+        await Deno.copyFile(
+            'assets/instructions/agents/worker.md',
+            join(instructions, 'agents/review/worker.md'),
+        );
+        for (const name of ['code', 'implement']) {
+            await Deno.mkdir(join(instructions, 'skills', name));
             await Deno.copyFile(
-                'assets/instructions/agents/worker.md',
-                join(instructions, 'agents/review/worker.md'),
+                `assets/instructions/skills/${name}/SKILL.md`,
+                join(instructions, 'skills', name, 'SKILL.md'),
             );
-            for (const name of ['code', 'implement']) {
-                await Deno.mkdir(join(instructions, 'skills', name));
-                await Deno.copyFile(
-                    `assets/instructions/skills/${name}/SKILL.md`,
-                    join(instructions, 'skills', name, 'SKILL.md'),
-                );
-            }
-            await Deno.writeTextFile(
-                join(instructions, 'AGENTS.md'),
-                'general <skill>example</skill>',
+        }
+        await Deno.writeTextFile(join(instructions, 'AGENTS.md'), 'general <skill>example</skill>');
+        const projects = [join(fixture.root, 'project-one'), join(fixture.root, 'project-two')];
+        const homes = [globalHome, ...projects.map((project) => join(project, '.claude'))];
+        for (const home of homes) {
+            await Deno.mkdir(home, { recursive: true });
+            await Deno.writeTextFile(join(home, 'CLAUDE.md'), 'user memory');
+            await Deno.writeTextFile(join(home, 'unrelated'), 'keep');
+        }
+        const otherHome = join(fixture.root, '.other-harness');
+        await Deno.mkdir(otherHome);
+        await Deno.writeTextFile(join(otherHome, Path.INSTALL_MANIFEST_NAME), 'unrelated manifest');
+        await fixture.run(['claude']);
+        for (const project of projects) {
+            fixture.context.context.repositoryRoot = project;
+            Deno.env.set('CLAUDE_CONFIG_DIR', 'invalid-relative');
+            await fixture.run(['--local', 'claude']);
+        }
+        Deno.env.set('CLAUDE_CONFIG_DIR', globalHome);
+        expect(fixture.errors).toEqual([]);
+        const snapshots = new Map<string, Uint8Array>();
+        for (const home of homes) {
+            expect(await Deno.readTextFile(join(home, 'skills/example/SKILL.md'))).toBe(
+                skill.replace('<skill>missing</skill>', '/missing'),
             );
-            const projects = [join(fixture.root, 'project-one'), join(fixture.root, 'project-two')];
-            const homes = [globalHome, ...projects.map((project) => join(project, '.claude'))];
-            for (const home of homes) {
-                await Deno.mkdir(home, { recursive: true });
-                await Deno.writeTextFile(join(home, 'CLAUDE.md'), 'user memory');
-                await Deno.writeTextFile(join(home, 'unrelated'), 'keep');
-            }
-            const otherHome = join(fixture.root, '.other-harness');
-            await Deno.mkdir(otherHome);
-            await Deno.writeTextFile(
-                join(otherHome, Path.INSTALL_MANIFEST_NAME),
-                'unrelated manifest',
+            expect(await Deno.readTextFile(join(home, 'skills/example/nested/help.txt'))).toBe(
+                '/example',
             );
-            await fixture.run(['claude']);
-            for (const project of projects) {
-                fixture.context.context.repositoryRoot = project;
-                Deno.env.set('CLAUDE_CONFIG_DIR', 'invalid-relative');
-                await fixture.run(['--local', 'claude']);
-            }
-            Deno.env.set('CLAUDE_CONFIG_DIR', globalHome);
-            expect(fixture.errors).toEqual([]);
-            const snapshots = new Map<string, Uint8Array>();
-            for (const home of homes) {
-                expect(await Deno.readTextFile(join(home, 'skills/example/SKILL.md'))).toBe(
-                    skill.replace('<skill>missing</skill>', '/missing'),
-                );
-                expect(await Deno.readTextFile(join(home, 'skills/example/nested/help.txt'))).toBe(
-                    '/example',
-                );
-                expect(await Deno.readFile(join(home, 'skills/example/nested/image.png'))).toEqual(
-                    binary,
-                );
-                expect(await Deno.readTextFile(join(home, 'rules/coderail.md'))).toBe(
-                    'general /example',
-                );
-                expect(await Deno.readTextFile(join(home, 'agents/review/worker.md'))).toContain(
-                    'name: worker',
-                );
-                const manifestPath = join(home, Path.INSTALL_MANIFEST_NAME);
-                const manifest = await InstallManifest.load(manifestPath);
-                expect(manifest?.files.map((file) => file.path).sort()).toEqual([
-                    'agents/review/worker.md',
-                    'rules/coderail.md',
-                    'skills/code/SKILL.md',
-                    'skills/example/SKILL.md',
-                    'skills/example/nested/help.txt',
-                    'skills/example/nested/image.png',
-                    'skills/implement/SKILL.md',
-                ]);
-                if (manifest === null) {
-                    throw new Error('Missing installation manifest');
-                }
-                expect(await InstallManifest.inspect(home, manifest)).toEqual(
-                    manifest.files.map((file) => ({ path: file.path, status: 'unchanged' })),
-                );
-                snapshots.set(home, await Deno.readFile(manifestPath));
-            }
-            // A malformed later asset leaves earlier valid translations and ownership untouched.
-            await Deno.writeTextFile(join(instructions, 'AGENTS.md'), 'changed');
-            await Deno.writeTextFile(join(instructions, 'agents/review/worker.md'), 'invalid');
-            await fixture.run(['claude', '--force', '--yes']);
-            expect(fixture.errors).toHaveLength(1);
-            expect(await Deno.readTextFile(join(globalHome, 'rules/coderail.md'))).toBe(
+            expect(await Deno.readFile(join(home, 'skills/example/nested/image.png'))).toEqual(
+                binary,
+            );
+            expect(await Deno.readTextFile(join(home, 'rules/coderail.md'))).toBe(
                 'general /example',
             );
-            expect(await Deno.readFile(join(globalHome, Path.INSTALL_MANIFEST_NAME))).toEqual(
-                snapshots.get(globalHome),
+            expect(await Deno.readTextFile(join(home, 'agents/review/worker.md'))).toContain(
+                'name: worker',
             );
-            await Deno.copyFile(
-                'assets/instructions/agents/worker.md',
-                join(instructions, 'agents/review/worker.md'),
-            );
-            await Deno.remove(join(globalHome, 'rules/coderail.md'));
-            await Deno.symlink(
-                join(globalHome, 'CLAUDE.md'),
-                join(globalHome, 'rules/coderail.md'),
-            );
-            await fixture.run(['claude', '--force', '--yes']);
-            expect(fixture.errors).toHaveLength(2);
-            expect(await Deno.readFile(join(globalHome, Path.INSTALL_MANIFEST_NAME))).toEqual(
-                snapshots.get(globalHome),
-            );
-            expect(await Deno.readTextFile(join(globalHome, 'CLAUDE.md'))).toBe('user memory');
-            await Deno.remove(join(globalHome, 'rules/coderail.md'));
-            await Deno.writeTextFile(join(globalHome, 'rules/coderail.md'), 'general /example');
-            const uninstall = new Uninstall();
-            const remove = async (args: string[]): Promise<void> => {
-                await uninstall.run({
-                    ...fixture.context,
-                    parsedArguments: uninstall.parseArguments(args),
-                });
-            };
-            await remove(['claude']);
-            for (const home of homes.slice(1)) {
-                expect(await Deno.readFile(join(home, Path.INSTALL_MANIFEST_NAME))).toEqual(
-                    snapshots.get(home),
-                );
+            const manifestPath = join(home, Path.INSTALL_MANIFEST_NAME);
+            const manifest = await InstallManifest.load(manifestPath);
+            expect(manifest?.files.map((file) => file.path).sort()).toEqual([
+                'agents/review/worker.md',
+                'rules/coderail.md',
+                'skills/code/SKILL.md',
+                'skills/example/SKILL.md',
+                'skills/example/nested/help.txt',
+                'skills/example/nested/image.png',
+                'skills/implement/SKILL.md',
+            ]);
+            if (manifest === null) {
+                throw new Error('Missing installation manifest');
             }
-            for (const project of projects) {
-                fixture.context.context.repositoryRoot = project;
-                Deno.env.set('CLAUDE_CONFIG_DIR', 'invalid-relative');
-                await remove(['--local', 'claude']);
-            }
-            for (const home of homes) {
-                expect(
-                    await InstallManifest.load(join(home, Path.INSTALL_MANIFEST_NAME)),
-                ).toBeNull();
-                await expect(Deno.stat(join(home, 'skills'))).rejects.toBeInstanceOf(
-                    Deno.errors.NotFound,
-                );
-                await expect(Deno.stat(join(home, 'agents'))).rejects.toBeInstanceOf(
-                    Deno.errors.NotFound,
-                );
-                await expect(Deno.stat(join(home, 'rules'))).rejects.toBeInstanceOf(
-                    Deno.errors.NotFound,
-                );
-                expect(await Deno.readTextFile(join(home, 'CLAUDE.md'))).toBe('user memory');
-                expect(await Deno.readTextFile(join(home, 'unrelated'))).toBe('keep');
-            }
-            expect(await Deno.readTextFile(join(otherHome, Path.INSTALL_MANIFEST_NAME))).toBe(
-                'unrelated manifest',
+            expect(await InstallManifest.inspect(home, manifest)).toEqual(
+                manifest.files.map((file) => ({ path: file.path, status: 'unchanged' })),
             );
-            await expect(fixture.run(['claude'])).rejects.toThrow('absolute');
-            await expect(remove(['claude'])).rejects.toThrow('absolute');
-        } finally {
-            if (originalOverride === undefined) {
-                Deno.env.delete('CLAUDE_CONFIG_DIR');
-            } else {
-                Deno.env.set('CLAUDE_CONFIG_DIR', originalOverride);
-            }
+            snapshots.set(home, await Deno.readFile(manifestPath));
         }
-    },
-);
+        // A malformed later asset leaves earlier valid translations and ownership untouched.
+        await Deno.writeTextFile(join(instructions, 'AGENTS.md'), 'changed');
+        await Deno.writeTextFile(join(instructions, 'agents/review/worker.md'), 'invalid');
+        await fixture.run(['claude', '--force', '--yes']);
+        expect(fixture.errors).toHaveLength(1);
+        expect(await Deno.readTextFile(join(globalHome, 'rules/coderail.md'))).toBe(
+            'general /example',
+        );
+        expect(await Deno.readFile(join(globalHome, Path.INSTALL_MANIFEST_NAME))).toEqual(
+            snapshots.get(globalHome),
+        );
+        await Deno.copyFile(
+            'assets/instructions/agents/worker.md',
+            join(instructions, 'agents/review/worker.md'),
+        );
+        await Deno.remove(join(globalHome, 'rules/coderail.md'));
+        await Deno.symlink(join(globalHome, 'CLAUDE.md'), join(globalHome, 'rules/coderail.md'));
+        await fixture.run(['claude', '--force', '--yes']);
+        expect(fixture.errors).toHaveLength(2);
+        expect(await Deno.readFile(join(globalHome, Path.INSTALL_MANIFEST_NAME))).toEqual(
+            snapshots.get(globalHome),
+        );
+        expect(await Deno.readTextFile(join(globalHome, 'CLAUDE.md'))).toBe('user memory');
+        await Deno.remove(join(globalHome, 'rules/coderail.md'));
+        await Deno.writeTextFile(join(globalHome, 'rules/coderail.md'), 'general /example');
+        const uninstall = new Uninstall();
+        const remove = async (args: string[]): Promise<void> => {
+            await uninstall.run({
+                ...fixture.context,
+                parsedArguments: uninstall.parseArguments(args),
+            });
+        };
+        await remove(['claude']);
+        for (const home of homes.slice(1)) {
+            expect(await Deno.readFile(join(home, Path.INSTALL_MANIFEST_NAME))).toEqual(
+                snapshots.get(home),
+            );
+        }
+        for (const project of projects) {
+            fixture.context.context.repositoryRoot = project;
+            Deno.env.set('CLAUDE_CONFIG_DIR', 'invalid-relative');
+            await remove(['--local', 'claude']);
+        }
+        for (const home of homes) {
+            expect(await InstallManifest.load(join(home, Path.INSTALL_MANIFEST_NAME))).toBeNull();
+            await expect(Deno.stat(join(home, 'skills'))).rejects.toBeInstanceOf(
+                Deno.errors.NotFound,
+            );
+            await expect(Deno.stat(join(home, 'agents'))).rejects.toBeInstanceOf(
+                Deno.errors.NotFound,
+            );
+            await expect(Deno.stat(join(home, 'rules'))).rejects.toBeInstanceOf(
+                Deno.errors.NotFound,
+            );
+            expect(await Deno.readTextFile(join(home, 'CLAUDE.md'))).toBe('user memory');
+            expect(await Deno.readTextFile(join(home, 'unrelated'))).toBe('keep');
+        }
+        expect(await Deno.readTextFile(join(otherHome, Path.INSTALL_MANIFEST_NAME))).toBe(
+            'unrelated manifest',
+        );
+        await expect(fixture.run(['claude'])).rejects.toThrow('absolute');
+        await expect(remove(['claude'])).rejects.toThrow('absolute');
+    } finally {
+        if (originalOverride === undefined) {
+            Deno.env.delete('CLAUDE_CONFIG_DIR');
+        } else {
+            Deno.env.set('CLAUDE_CONFIG_DIR', originalOverride);
+        }
+    }
+});
 
 Deno.test('Real Codex round trips isolated global and local native bundles', async () => {
     const get = Harness.get;
@@ -919,369 +866,359 @@ Deno.test('Real Codex round trips isolated global and local native bundles', asy
 });
 
 for (const local of [false, true]) {
-    Deno.test(
-        `Real Codex ${local ? 'local' : 'global'} validates all translations and destinations before writes and retains no-source installs`,
-        async () => {
-            const get = Harness.get;
-            await using fixture = await setupInstall(local);
-            Harness.get = get;
-            const override = Deno.env.get('CODEX_HOME');
-            Deno.env.set('CODEX_HOME', local ? 'invalid-relative' : fixture.home);
-            const home = local ? fixture.root : fixture.home;
-            const prefix = local ? '.codex/' : '';
-            const manifestPath = join(home, Path.INSTALL_MANIFEST_NAME);
-            try {
-                const instructions = join(fixture.root, 'instructions');
-                await Deno.remove(instructions, { recursive: true });
-                await fixture.run(['codex']);
-                expect(await InstallManifest.load(manifestPath)).toBeNull();
-                await Deno.mkdir(instructions);
-                await Deno.writeTextFile(join(instructions, 'AGENTS.md'), 'original');
-                await fixture.run(['codex']);
-                const before = await Deno.readFile(manifestPath);
-                await Deno.remove(join(instructions, 'AGENTS.md'));
-                await fixture.run(['codex']);
+    Deno.test(`Real Codex ${local ? 'local' : 'global'} validates all translations and destinations before writes and retains no-source installs`, async () => {
+        const get = Harness.get;
+        await using fixture = await setupInstall(local);
+        Harness.get = get;
+        const override = Deno.env.get('CODEX_HOME');
+        Deno.env.set('CODEX_HOME', local ? 'invalid-relative' : fixture.home);
+        const home = local ? fixture.root : fixture.home;
+        const prefix = local ? '.codex/' : '';
+        const manifestPath = join(home, Path.INSTALL_MANIFEST_NAME);
+        try {
+            const instructions = join(fixture.root, 'instructions');
+            await Deno.remove(instructions, { recursive: true });
+            await fixture.run(['codex']);
+            expect(await InstallManifest.load(manifestPath)).toBeNull();
+            await Deno.mkdir(instructions);
+            await Deno.writeTextFile(join(instructions, 'AGENTS.md'), 'original');
+            await fixture.run(['codex']);
+            const before = await Deno.readFile(manifestPath);
+            await Deno.remove(join(instructions, 'AGENTS.md'));
+            await fixture.run(['codex']);
+            expect(await Deno.readFile(manifestPath)).toEqual(before);
+            expect(await Deno.readTextFile(join(home, 'AGENTS.md'))).toBe('original');
+            await Deno.writeTextFile(join(instructions, 'AGENTS.md'), 'changed');
+            await Deno.mkdir(join(instructions, 'skills/valid'), { recursive: true });
+            await Deno.writeTextFile(
+                join(instructions, 'skills/valid/SKILL.md'),
+                '---\nname: valid\ndescription: Valid\n---\nvalid',
+            );
+            const assertUnchanged = async (): Promise<void> => {
                 expect(await Deno.readFile(manifestPath)).toEqual(before);
                 expect(await Deno.readTextFile(join(home, 'AGENTS.md'))).toBe('original');
-                await Deno.writeTextFile(join(instructions, 'AGENTS.md'), 'changed');
-                await Deno.mkdir(join(instructions, 'skills/valid'), { recursive: true });
-                await Deno.writeTextFile(
-                    join(instructions, 'skills/valid/SKILL.md'),
-                    '---\nname: valid\ndescription: Valid\n---\nvalid',
-                );
-                const assertUnchanged = async (): Promise<void> => {
-                    expect(await Deno.readFile(manifestPath)).toEqual(before);
-                    expect(await Deno.readTextFile(join(home, 'AGENTS.md'))).toBe('original');
-                    await expect(
-                        Deno.stat(join(home, `${prefix}skills/valid/SKILL.md`)),
-                    ).rejects.toBeInstanceOf(Deno.errors.NotFound);
-                };
-                await Deno.mkdir(join(instructions, 'skills/invalid'));
-                for (const bytes of [new TextEncoder().encode('invalid'), new Uint8Array([255])]) {
-                    await Deno.writeFile(join(instructions, 'skills/invalid/SKILL.md'), bytes);
-                    const count = fixture.errors.length;
-                    await fixture.run(['codex', '--force', '--yes']);
-                    expect(fixture.errors).toHaveLength(count + 1);
-                    await assertUnchanged();
-                }
-                await Deno.remove(join(instructions, 'skills/invalid'), { recursive: true });
-                await Deno.mkdir(join(instructions, 'agents/review'), { recursive: true });
-                const agent = join(instructions, 'agents/review/worker.md');
-                for (const bytes of [new TextEncoder().encode('invalid'), new Uint8Array([255])]) {
-                    await Deno.writeFile(agent, bytes);
-                    const count = fixture.errors.length;
-                    await fixture.run(['codex', '--force', '--yes']);
-                    expect(fixture.errors).toHaveLength(count + 1);
-                    await assertUnchanged();
-                }
-                await Deno.copyFile('assets/instructions/agents/worker.md', agent);
-                await Deno.copyFile(agent, join(instructions, 'agents/worker.md'));
-                let count = fixture.errors.length;
+                await expect(
+                    Deno.stat(join(home, `${prefix}skills/valid/SKILL.md`)),
+                ).rejects.toBeInstanceOf(Deno.errors.NotFound);
+            };
+            await Deno.mkdir(join(instructions, 'skills/invalid'));
+            for (const bytes of [new TextEncoder().encode('invalid'), new Uint8Array([255])]) {
+                await Deno.writeFile(join(instructions, 'skills/invalid/SKILL.md'), bytes);
+                const count = fixture.errors.length;
                 await fixture.run(['codex', '--force', '--yes']);
                 expect(fixture.errors).toHaveLength(count + 1);
                 await assertUnchanged();
-                await Deno.remove(join(instructions, 'agents/worker.md'));
-                await Deno.mkdir(join(home, `${prefix}agents`), { recursive: true });
-                const destination = join(home, `${prefix}agents/worker.toml`);
-                await Deno.symlink(join(home, 'AGENTS.md'), destination);
-                count = fixture.errors.length;
-                await fixture.run(['codex', '--force', '--yes']);
-                expect(fixture.errors).toHaveLength(count + 1);
-                await assertUnchanged();
-                await Deno.remove(destination);
-                await Deno.mkdir(destination);
-                count = fixture.errors.length;
-                await fixture.run(['codex', '--force', '--yes']);
-                expect(fixture.errors).toHaveLength(count + 1);
-                await assertUnchanged();
-            } finally {
-                if (override === undefined) {
-                    Deno.env.delete('CODEX_HOME');
-                } else {
-                    Deno.env.set('CODEX_HOME', override);
-                }
             }
-        },
-    );
+            await Deno.remove(join(instructions, 'skills/invalid'), { recursive: true });
+            await Deno.mkdir(join(instructions, 'agents/review'), { recursive: true });
+            const agent = join(instructions, 'agents/review/worker.md');
+            for (const bytes of [new TextEncoder().encode('invalid'), new Uint8Array([255])]) {
+                await Deno.writeFile(agent, bytes);
+                const count = fixture.errors.length;
+                await fixture.run(['codex', '--force', '--yes']);
+                expect(fixture.errors).toHaveLength(count + 1);
+                await assertUnchanged();
+            }
+            await Deno.copyFile('assets/instructions/agents/worker.md', agent);
+            await Deno.copyFile(agent, join(instructions, 'agents/worker.md'));
+            let count = fixture.errors.length;
+            await fixture.run(['codex', '--force', '--yes']);
+            expect(fixture.errors).toHaveLength(count + 1);
+            await assertUnchanged();
+            await Deno.remove(join(instructions, 'agents/worker.md'));
+            await Deno.mkdir(join(home, `${prefix}agents`), { recursive: true });
+            const destination = join(home, `${prefix}agents/worker.toml`);
+            await Deno.symlink(join(home, 'AGENTS.md'), destination);
+            count = fixture.errors.length;
+            await fixture.run(['codex', '--force', '--yes']);
+            expect(fixture.errors).toHaveLength(count + 1);
+            await assertUnchanged();
+            await Deno.remove(destination);
+            await Deno.mkdir(destination);
+            count = fixture.errors.length;
+            await fixture.run(['codex', '--force', '--yes']);
+            expect(fixture.errors).toHaveLength(count + 1);
+            await assertUnchanged();
+        } finally {
+            if (override === undefined) {
+                Deno.env.delete('CODEX_HOME');
+            } else {
+                Deno.env.set('CODEX_HOME', override);
+            }
+        }
+    });
 }
 
 for (const local of [false, true]) {
-    Deno.test(
-        `Real Codex ${local ? 'local' : 'global'} reconciles owned invocation policies`,
-        async () => {
-            const get = Harness.get;
-            await using fixture = await setupInstall(local);
-            Harness.get = get;
-            const override = Deno.env.get('CODEX_HOME');
-            Deno.env.set('CODEX_HOME', fixture.home);
-            const home = local ? fixture.root : fixture.home;
-            const prefix = local ? '.codex/' : '';
-            const skill = `${prefix}skills/example/SKILL.md`;
-            const policy = `${prefix}skills/example/agents/openai.yaml`;
-            const source = join(fixture.root, 'instructions/skills/example/SKILL.md');
-            const manifestPath = join(home, Path.INSTALL_MANIFEST_NAME);
-            const sourceText = (flag: boolean | undefined): string =>
-                `---\nname: example\ndescription: Example\n${flag === undefined ? '' : `disable-model-invocation: ${flag}\n`}---\nbody`;
-            const owned = async (): Promise<string[]> =>
-                ((await InstallManifest.load(manifestPath))?.files ?? []).map((file) => file.path);
-            try {
-                await Deno.mkdir(join(fixture.root, 'instructions/skills/example'), {
-                    recursive: true,
-                });
-                for (const flag of [true, false]) {
-                    await Deno.writeTextFile(source, sourceText(flag));
-                    await fixture.run(['codex']);
-                    expect(await Deno.readTextFile(join(home, policy))).toBe(
-                        `policy:\n  allow_implicit_invocation: ${!flag}\n`,
-                    );
-                    await Deno.writeTextFile(source, sourceText(undefined));
-                    await fixture.run(['codex']);
+    Deno.test(`Real Codex ${local ? 'local' : 'global'} reconciles owned invocation policies`, async () => {
+        const get = Harness.get;
+        await using fixture = await setupInstall(local);
+        Harness.get = get;
+        const override = Deno.env.get('CODEX_HOME');
+        Deno.env.set('CODEX_HOME', fixture.home);
+        const home = local ? fixture.root : fixture.home;
+        const prefix = local ? '.codex/' : '';
+        const skill = `${prefix}skills/example/SKILL.md`;
+        const policy = `${prefix}skills/example/agents/openai.yaml`;
+        const source = join(fixture.root, 'instructions/skills/example/SKILL.md');
+        const manifestPath = join(home, Path.INSTALL_MANIFEST_NAME);
+        const sourceText = (flag: boolean | undefined): string =>
+            `---\nname: example\ndescription: Example\n${flag === undefined ? '' : `disable-model-invocation: ${flag}\n`}---\nbody`;
+        const owned = async (): Promise<string[]> =>
+            ((await InstallManifest.load(manifestPath))?.files ?? []).map((file) => file.path);
+        try {
+            await Deno.mkdir(join(fixture.root, 'instructions/skills/example'), {
+                recursive: true,
+            });
+            for (const flag of [true, false]) {
+                await Deno.writeTextFile(source, sourceText(flag));
+                await fixture.run(['codex']);
+                expect(await Deno.readTextFile(join(home, policy))).toBe(
+                    `policy:\n  allow_implicit_invocation: ${!flag}\n`,
+                );
+                await Deno.writeTextFile(source, sourceText(undefined));
+                await fixture.run(['codex']);
+                await expect(Deno.stat(join(home, policy))).rejects.toBeInstanceOf(
+                    Deno.errors.NotFound,
+                );
+                expect(await owned()).not.toContain(policy);
+                expect(await Deno.readTextFile(join(home, skill))).toBe(sourceText(undefined));
+            }
+            expect(fixture.errors).toEqual([]);
+            for (const mode of ['plain', 'no', 'reject', 'accept', 'yes']) {
+                await Deno.writeTextFile(source, sourceText(true));
+                await fixture.run(['codex', '--force', '--yes']);
+                await Deno.writeTextFile(join(home, policy), 'custom policy');
+                const entry = ((await InstallManifest.load(manifestPath))?.files ?? []).find(
+                    (file) => file.path === policy,
+                );
+                await Deno.writeTextFile(source, sourceText(undefined));
+                const prompts: string[] = [];
+                Log.confirm = (message): boolean => {
+                    prompts.push(message);
+                    return mode === 'accept';
+                };
+                const errors = fixture.errors.length;
+                await fixture.run([
+                    'codex',
+                    ...(mode === 'plain' ? [] : ['--force']),
+                    ...(mode === 'no' ? ['--no'] : mode === 'yes' ? ['--yes'] : []),
+                ]);
+                expect(fixture.errors.length).toBe(errors + (mode === 'plain' ? 1 : 0));
+                if (mode === 'yes' || mode === 'accept') {
                     await expect(Deno.stat(join(home, policy))).rejects.toBeInstanceOf(
                         Deno.errors.NotFound,
                     );
                     expect(await owned()).not.toContain(policy);
-                    expect(await Deno.readTextFile(join(home, skill))).toBe(sourceText(undefined));
-                }
-                expect(fixture.errors).toEqual([]);
-                for (const mode of ['plain', 'no', 'reject', 'accept', 'yes']) {
-                    await Deno.writeTextFile(source, sourceText(true));
-                    await fixture.run(['codex', '--force', '--yes']);
-                    await Deno.writeTextFile(join(home, policy), 'custom policy');
-                    const entry = ((await InstallManifest.load(manifestPath))?.files ?? []).find(
-                        (file) => file.path === policy,
-                    );
-                    await Deno.writeTextFile(source, sourceText(undefined));
-                    const prompts: string[] = [];
-                    Log.confirm = (message): boolean => {
-                        prompts.push(message);
-                        return mode === 'accept';
-                    };
-                    const errors = fixture.errors.length;
-                    await fixture.run([
-                        'codex',
-                        ...(mode === 'plain' ? [] : ['--force']),
-                        ...(mode === 'no' ? ['--no'] : mode === 'yes' ? ['--yes'] : []),
-                    ]);
-                    expect(fixture.errors.length).toBe(errors + (mode === 'plain' ? 1 : 0));
-                    if (mode === 'yes' || mode === 'accept') {
-                        await expect(Deno.stat(join(home, policy))).rejects.toBeInstanceOf(
-                            Deno.errors.NotFound,
-                        );
-                        expect(await owned()).not.toContain(policy);
-                    } else {
-                        expect(await Deno.readTextFile(join(home, policy))).toBe('custom policy');
-                        expect(
-                            ((await InstallManifest.load(manifestPath))?.files ?? []).find(
-                                (file) => file.path === policy,
-                            ),
-                        ).toEqual(entry);
-                    }
-                    expect(prompts).toEqual(
-                        mode === 'accept' || mode === 'reject'
-                            ? [`Remove modified file "${policy}"?`]
-                            : [],
-                    );
-                }
-                // A policy supplied by the source is still an output, not obsolete.
-                await Deno.mkdir(join(fixture.root, 'instructions/skills/example/agents'));
-                await Deno.writeTextFile(
-                    join(fixture.root, 'instructions/skills/example/agents/openai.yaml'),
-                    'source policy',
-                );
-                await fixture.run(['codex']);
-                expect(await Deno.readTextFile(join(home, policy))).toBe('source policy');
-                await Deno.remove(join(fixture.root, 'instructions/skills/example/agents'), {
-                    recursive: true,
-                });
-                // Omitted skills and a wholly absent source never prune ownership.
-                await Deno.remove(source);
-                const before = await Deno.readFile(manifestPath);
-                await fixture.run(['codex']);
-                expect(await Deno.readFile(manifestPath)).toEqual(before);
-                await Deno.remove(join(fixture.root, 'instructions'), { recursive: true });
-                await fixture.run(['codex']);
-                expect(await Deno.readFile(manifestPath)).toEqual(before);
-                // Unowned policies survive even forced installs.
-                await InstallManifest.save(manifestPath, {
-                    version: 1,
-                    files: ((await InstallManifest.load(manifestPath))?.files ?? []).filter(
-                        (file) => file.path !== policy,
-                    ),
-                });
-                await Deno.mkdir(join(fixture.root, 'instructions/skills/example'), {
-                    recursive: true,
-                });
-                await Deno.writeTextFile(source, sourceText(undefined));
-                await fixture.run(['codex', '--force', '--yes']);
-                expect(await Deno.readTextFile(join(home, policy))).toBe('source policy');
-                expect(await owned()).not.toContain(policy);
-                await Deno.writeTextFile(source, sourceText(true));
-                const errors = fixture.errors.length;
-                await fixture.run(['codex']);
-                expect(fixture.errors).toHaveLength(errors + 1);
-                expect(await Deno.readTextFile(join(home, policy))).toBe('source policy');
-                await fixture.run(['codex', '--force', '--no']);
-                expect(await Deno.readTextFile(join(home, policy))).toBe('source policy');
-                expect(await owned()).not.toContain(policy);
-                await fixture.run(['codex', '--force', '--yes']);
-                expect(await Deno.readTextFile(join(home, policy))).toBe(
-                    'policy:\n  allow_implicit_invocation: false\n',
-                );
-                expect(await owned()).toContain(policy);
-            } finally {
-                if (override === undefined) {
-                    Deno.env.delete('CODEX_HOME');
                 } else {
-                    Deno.env.set('CODEX_HOME', override);
+                    expect(await Deno.readTextFile(join(home, policy))).toBe('custom policy');
+                    expect(
+                        ((await InstallManifest.load(manifestPath))?.files ?? []).find(
+                            (file) => file.path === policy,
+                        ),
+                    ).toEqual(entry);
                 }
+                expect(prompts).toEqual(
+                    mode === 'accept' || mode === 'reject'
+                        ? [`Remove modified file "${policy}"?`]
+                        : [],
+                );
             }
-        },
-    );
+            // A policy supplied by the source is still an output, not obsolete.
+            await Deno.mkdir(join(fixture.root, 'instructions/skills/example/agents'));
+            await Deno.writeTextFile(
+                join(fixture.root, 'instructions/skills/example/agents/openai.yaml'),
+                'source policy',
+            );
+            await fixture.run(['codex']);
+            expect(await Deno.readTextFile(join(home, policy))).toBe('source policy');
+            await Deno.remove(join(fixture.root, 'instructions/skills/example/agents'), {
+                recursive: true,
+            });
+            // Omitted skills and a wholly absent source never prune ownership.
+            await Deno.remove(source);
+            const before = await Deno.readFile(manifestPath);
+            await fixture.run(['codex']);
+            expect(await Deno.readFile(manifestPath)).toEqual(before);
+            await Deno.remove(join(fixture.root, 'instructions'), { recursive: true });
+            await fixture.run(['codex']);
+            expect(await Deno.readFile(manifestPath)).toEqual(before);
+            // Unowned policies survive even forced installs.
+            await InstallManifest.save(manifestPath, {
+                version: 1,
+                files: ((await InstallManifest.load(manifestPath))?.files ?? []).filter(
+                    (file) => file.path !== policy,
+                ),
+            });
+            await Deno.mkdir(join(fixture.root, 'instructions/skills/example'), {
+                recursive: true,
+            });
+            await Deno.writeTextFile(source, sourceText(undefined));
+            await fixture.run(['codex', '--force', '--yes']);
+            expect(await Deno.readTextFile(join(home, policy))).toBe('source policy');
+            expect(await owned()).not.toContain(policy);
+            await Deno.writeTextFile(source, sourceText(true));
+            const errors = fixture.errors.length;
+            await fixture.run(['codex']);
+            expect(fixture.errors).toHaveLength(errors + 1);
+            expect(await Deno.readTextFile(join(home, policy))).toBe('source policy');
+            await fixture.run(['codex', '--force', '--no']);
+            expect(await Deno.readTextFile(join(home, policy))).toBe('source policy');
+            expect(await owned()).not.toContain(policy);
+            await fixture.run(['codex', '--force', '--yes']);
+            expect(await Deno.readTextFile(join(home, policy))).toBe(
+                'policy:\n  allow_implicit_invocation: false\n',
+            );
+            expect(await owned()).toContain(policy);
+        } finally {
+            if (override === undefined) {
+                Deno.env.delete('CODEX_HOME');
+            } else {
+                Deno.env.set('CODEX_HOME', override);
+            }
+        }
+    });
 }
 
 for (const local of [false, true]) {
-    Deno.test(
-        `Real Codex ${local ? 'local' : 'global'} preflights removals and persists partial execution`,
-        async () => {
-            const get = Harness.get;
-            await using fixture = await setupInstall(local);
-            Harness.get = get;
-            const override = Deno.env.get('CODEX_HOME');
-            Deno.env.set('CODEX_HOME', fixture.home);
-            const home = local ? fixture.root : fixture.home;
-            const prefix = local ? '.codex/' : '';
-            const instructions = join(fixture.root, 'instructions');
-            const manifestPath = join(home, Path.INSTALL_MANIFEST_NAME);
-            const policy = (name: string): string => `${prefix}skills/${name}/agents/openai.yaml`;
-            const source = (name: string): string => join(instructions, `skills/${name}/SKILL.md`);
-            const text = (name: string, flagged: boolean): string =>
-                `---\nname: ${name}\ndescription: Example\n${flagged ? 'disable-model-invocation: true\n' : ''}---\nbody`;
-            const remove = Deno.remove;
-            const write = Fs.write;
-            const save = InstallManifest.save;
-            try {
-                for (const name of ['first', 'second']) {
-                    await Deno.mkdir(join(instructions, `skills/${name}`), { recursive: true });
-                    await Deno.writeTextFile(source(name), text(name, true));
-                }
-                await fixture.run(['codex']);
-                const baseline = await Deno.readFile(manifestPath);
-                for (const name of ['first', 'second']) {
-                    await Deno.writeTextFile(source(name), text(name, false));
-                }
-                await Deno.writeTextFile(join(instructions, 'AGENTS.md'), 'new general');
-                const assertUntouched = async (): Promise<void> => {
-                    expect(await Deno.readFile(manifestPath)).toEqual(baseline);
-                    expect(await Deno.readTextFile(join(home, policy('first')))).toBe(
-                        'policy:\n  allow_implicit_invocation: false\n',
-                    );
-                    expect(
-                        await Deno.readTextFile(join(home, `${prefix}skills/first/SKILL.md`)),
-                    ).toContain('name: "first"');
-                    expect(await Deno.readTextFile(join(home, 'AGENTS.md'))).toBe('instructions');
-                };
-                // A later unsafe removal destination prevents earlier writes and removals.
-                await remove(join(home, policy('second')));
-                for (const kind of ['directory', 'symlink']) {
-                    if (kind === 'directory') {
-                        await Deno.mkdir(join(home, policy('second')));
-                    } else {
-                        await Deno.symlink(join(home, 'AGENTS.md'), join(home, policy('second')));
-                    }
-                    const count = fixture.errors.length;
-                    await fixture.run(['codex', '--force', '--yes']);
-                    expect(fixture.errors).toHaveLength(count + 1);
-                    await assertUntouched();
-                    await remove(join(home, policy('second')));
-                }
-                await Deno.writeTextFile(
-                    join(home, policy('second')),
+    Deno.test(`Real Codex ${local ? 'local' : 'global'} preflights removals and persists partial execution`, async () => {
+        const get = Harness.get;
+        await using fixture = await setupInstall(local);
+        Harness.get = get;
+        const override = Deno.env.get('CODEX_HOME');
+        Deno.env.set('CODEX_HOME', fixture.home);
+        const home = local ? fixture.root : fixture.home;
+        const prefix = local ? '.codex/' : '';
+        const instructions = join(fixture.root, 'instructions');
+        const manifestPath = join(home, Path.INSTALL_MANIFEST_NAME);
+        const policy = (name: string): string => `${prefix}skills/${name}/agents/openai.yaml`;
+        const source = (name: string): string => join(instructions, `skills/${name}/SKILL.md`);
+        const text = (name: string, flagged: boolean): string =>
+            `---\nname: ${name}\ndescription: Example\n${flagged ? 'disable-model-invocation: true\n' : ''}---\nbody`;
+        const remove = Deno.remove;
+        const write = Fs.write;
+        const save = InstallManifest.save;
+        try {
+            for (const name of ['first', 'second']) {
+                await Deno.mkdir(join(instructions, `skills/${name}`), { recursive: true });
+                await Deno.writeTextFile(source(name), text(name, true));
+            }
+            await fixture.run(['codex']);
+            const baseline = await Deno.readFile(manifestPath);
+            for (const name of ['first', 'second']) {
+                await Deno.writeTextFile(source(name), text(name, false));
+            }
+            await Deno.writeTextFile(join(instructions, 'AGENTS.md'), 'new general');
+            const assertUntouched = async (): Promise<void> => {
+                expect(await Deno.readFile(manifestPath)).toEqual(baseline);
+                expect(await Deno.readTextFile(join(home, policy('first')))).toBe(
                     'policy:\n  allow_implicit_invocation: false\n',
                 );
-                // A later write destination also prevents every planned removal.
-                await remove(join(home, 'AGENTS.md'));
-                await Deno.symlink(source('first'), join(home, 'AGENTS.md'));
+                expect(
+                    await Deno.readTextFile(join(home, `${prefix}skills/first/SKILL.md`)),
+                ).toContain('name: "first"');
+                expect(await Deno.readTextFile(join(home, 'AGENTS.md'))).toBe('instructions');
+            };
+            // A later unsafe removal destination prevents earlier writes and removals.
+            await remove(join(home, policy('second')));
+            for (const kind of ['directory', 'symlink']) {
+                if (kind === 'directory') {
+                    await Deno.mkdir(join(home, policy('second')));
+                } else {
+                    await Deno.symlink(join(home, 'AGENTS.md'), join(home, policy('second')));
+                }
                 const count = fixture.errors.length;
                 await fixture.run(['codex', '--force', '--yes']);
                 expect(fixture.errors).toHaveLength(count + 1);
-                expect(await Deno.readFile(manifestPath)).toEqual(baseline);
-                expect(await Deno.readTextFile(join(home, policy('first')))).toContain('policy:');
-                await remove(join(home, 'AGENTS.md'));
-                await Deno.writeTextFile(join(home, 'AGENTS.md'), 'instructions');
-                // Safety is checked again after writes, immediately before each removal.
-                Fs.write = async (path, content): Promise<void> => {
-                    await write(path, content);
-                    if (path === join(home, 'AGENTS.md')) {
-                        await remove(join(home, policy('second')));
-                        await Deno.symlink(join(home, 'AGENTS.md'), join(home, policy('second')));
-                    }
-                };
-                await fixture.run(['codex']);
-                expect(fixture.errors).toHaveLength(count + 2);
-                await expect(Deno.stat(join(home, policy('first')))).rejects.toBeInstanceOf(
-                    Deno.errors.NotFound,
-                );
-                let manifest = await InstallManifest.load(manifestPath);
-                expect(manifest?.files.map((file) => file.path)).not.toContain(policy('first'));
-                expect(manifest?.files.map((file) => file.path)).toContain(policy('second'));
-                expect(await Deno.readTextFile(join(home, 'AGENTS.md'))).toBe('new general');
-                Fs.write = write;
+                await assertUntouched();
                 await remove(join(home, policy('second')));
-                // Missing owned policies retire ownership too, even if all writes are declined.
-                await Deno.writeTextFile(join(home, `${prefix}skills/first/SKILL.md`), 'modified');
-                await Deno.writeTextFile(join(home, `${prefix}skills/second/SKILL.md`), 'modified');
-                await Deno.writeTextFile(join(home, 'AGENTS.md'), 'modified');
-                await fixture.run(['codex', '--force', '--no']);
-                manifest = await InstallManifest.load(manifestPath);
-                expect(manifest?.files.map((file) => file.path)).not.toContain(policy('second'));
-                expect(await Deno.readTextFile(join(home, 'AGENTS.md'))).toBe('modified');
-                // A failed removal keeps its original ownership; successful removals persist.
-                for (const name of ['first', 'second']) {
-                    await Deno.writeTextFile(source(name), text(name, true));
-                }
-                await fixture.run(['codex', '--force', '--yes']);
-                const before = await InstallManifest.load(manifestPath);
-                for (const name of ['first', 'second']) {
-                    await Deno.writeTextFile(source(name), text(name, false));
-                }
-                Deno.remove = (path, options): Promise<void> =>
-                    path === join(home, policy('second'))
-                        ? Promise.reject(new Error('remove failed'))
-                        : remove(path, options);
-                await fixture.run(['codex']);
-                manifest = await InstallManifest.load(manifestPath);
-                expect(manifest?.files.map((file) => file.path)).not.toContain(policy('first'));
-                expect(manifest?.files.find((file) => file.path === policy('second'))).toEqual(
-                    before?.files.find((file) => file.path === policy('second')),
-                );
-                expect(await Deno.readTextFile(join(home, policy('second')))).toContain('policy:');
-                InstallManifest.save = (): Promise<void> =>
-                    Promise.reject(new Error('save failed'));
-                await fixture.run(['codex']);
-                const failure = fixture.errors.at(-1)?.[1];
-                expect(failure).toBeInstanceOf(AggregateError);
-                expect((failure as AggregateError).errors).toHaveLength(2);
-                InstallManifest.save = save;
-                // Disappearance between inspection and removal also retires ownership.
-                Deno.remove = async (path, options): Promise<void> => {
-                    await remove(path, options);
-                    throw new Deno.errors.NotFound('already removed');
-                };
-                await fixture.run(['codex']);
-                expect(
-                    (await InstallManifest.load(manifestPath))?.files.map((file) => file.path),
-                ).not.toContain(policy('second'));
-            } finally {
-                Deno.remove = remove;
-                Fs.write = write;
-                if (override === undefined) {
-                    Deno.env.delete('CODEX_HOME');
-                } else {
-                    Deno.env.set('CODEX_HOME', override);
-                }
             }
-        },
-    );
+            await Deno.writeTextFile(
+                join(home, policy('second')),
+                'policy:\n  allow_implicit_invocation: false\n',
+            );
+            // A later write destination also prevents every planned removal.
+            await remove(join(home, 'AGENTS.md'));
+            await Deno.symlink(source('first'), join(home, 'AGENTS.md'));
+            const count = fixture.errors.length;
+            await fixture.run(['codex', '--force', '--yes']);
+            expect(fixture.errors).toHaveLength(count + 1);
+            expect(await Deno.readFile(manifestPath)).toEqual(baseline);
+            expect(await Deno.readTextFile(join(home, policy('first')))).toContain('policy:');
+            await remove(join(home, 'AGENTS.md'));
+            await Deno.writeTextFile(join(home, 'AGENTS.md'), 'instructions');
+            // Safety is checked again after writes, immediately before each removal.
+            Fs.write = async (path, content): Promise<void> => {
+                await write(path, content);
+                if (path === join(home, 'AGENTS.md')) {
+                    await remove(join(home, policy('second')));
+                    await Deno.symlink(join(home, 'AGENTS.md'), join(home, policy('second')));
+                }
+            };
+            await fixture.run(['codex']);
+            expect(fixture.errors).toHaveLength(count + 2);
+            await expect(Deno.stat(join(home, policy('first')))).rejects.toBeInstanceOf(
+                Deno.errors.NotFound,
+            );
+            let manifest = await InstallManifest.load(manifestPath);
+            expect(manifest?.files.map((file) => file.path)).not.toContain(policy('first'));
+            expect(manifest?.files.map((file) => file.path)).toContain(policy('second'));
+            expect(await Deno.readTextFile(join(home, 'AGENTS.md'))).toBe('new general');
+            Fs.write = write;
+            await remove(join(home, policy('second')));
+            // Missing owned policies retire ownership too, even if all writes are declined.
+            await Deno.writeTextFile(join(home, `${prefix}skills/first/SKILL.md`), 'modified');
+            await Deno.writeTextFile(join(home, `${prefix}skills/second/SKILL.md`), 'modified');
+            await Deno.writeTextFile(join(home, 'AGENTS.md'), 'modified');
+            await fixture.run(['codex', '--force', '--no']);
+            manifest = await InstallManifest.load(manifestPath);
+            expect(manifest?.files.map((file) => file.path)).not.toContain(policy('second'));
+            expect(await Deno.readTextFile(join(home, 'AGENTS.md'))).toBe('modified');
+            // A failed removal keeps its original ownership; successful removals persist.
+            for (const name of ['first', 'second']) {
+                await Deno.writeTextFile(source(name), text(name, true));
+            }
+            await fixture.run(['codex', '--force', '--yes']);
+            const before = await InstallManifest.load(manifestPath);
+            for (const name of ['first', 'second']) {
+                await Deno.writeTextFile(source(name), text(name, false));
+            }
+            Deno.remove = (path, options): Promise<void> =>
+                path === join(home, policy('second'))
+                    ? Promise.reject(new Error('remove failed'))
+                    : remove(path, options);
+            await fixture.run(['codex']);
+            manifest = await InstallManifest.load(manifestPath);
+            expect(manifest?.files.map((file) => file.path)).not.toContain(policy('first'));
+            expect(manifest?.files.find((file) => file.path === policy('second'))).toEqual(
+                before?.files.find((file) => file.path === policy('second')),
+            );
+            expect(await Deno.readTextFile(join(home, policy('second')))).toContain('policy:');
+            InstallManifest.save = (): Promise<void> => Promise.reject(new Error('save failed'));
+            await fixture.run(['codex']);
+            const failure = fixture.errors.at(-1)?.[1];
+            expect(failure).toBeInstanceOf(AggregateError);
+            expect((failure as AggregateError).errors).toHaveLength(2);
+            InstallManifest.save = save;
+            // Disappearance between inspection and removal also retires ownership.
+            Deno.remove = async (path, options): Promise<void> => {
+                await remove(path, options);
+                throw new Deno.errors.NotFound('already removed');
+            };
+            await fixture.run(['codex']);
+            expect(
+                (await InstallManifest.load(manifestPath))?.files.map((file) => file.path),
+            ).not.toContain(policy('second'));
+        } finally {
+            Deno.remove = remove;
+            Fs.write = write;
+            if (override === undefined) {
+                Deno.env.delete('CODEX_HOME');
+            } else {
+                Deno.env.set('CODEX_HOME', override);
+            }
+        }
+    });
 }
 
 Deno.test('Real Codex obsolete policy removals stay within the selected scope', async () => {

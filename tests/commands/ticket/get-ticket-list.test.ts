@@ -40,79 +40,70 @@ async function writeTicket(
     return path;
 }
 
-Deno.test(
-    'getTicketList returns all statuses, closure metadata, and numeric ID order',
-    async () => {
-        await withWorkspace(async (cwd) => {
-            const examples = [
-                { id: '10000', status: 'open', frontmatter: { dependencies: ['0002', '0003'] } },
-                { id: '0003', status: 'active', frontmatter: {} },
-                { id: '0010', status: 'closed', frontmatter: { reason: 'done' } },
-                { id: '0002', status: 'closed', frontmatter: { reason: 'dismissed' } },
+Deno.test('getTicketList returns all statuses, closure metadata, and numeric ID order', async () => {
+    await withWorkspace(async (cwd) => {
+        const examples = [
+            { id: '10000', status: 'open', frontmatter: { dependencies: ['0002', '0003'] } },
+            { id: '0003', status: 'active', frontmatter: {} },
+            { id: '0010', status: 'closed', frontmatter: { reason: 'done' } },
+            { id: '0002', status: 'closed', frontmatter: { reason: 'dismissed' } },
+            {
+                id: '0001',
+                status: 'closed',
+                frontmatter: { reason: 'duplicate', 'duplicate-of': '0010' },
+            },
+        ];
+        for (const { id, status, frontmatter } of examples) {
+            await writeTicket(cwd, id, status, frontmatter as Frontmatter);
+        }
+        const tickets = await getTicketList(relative(Deno.cwd(), cwd));
+        expect(tickets.map((ticket) => ticket.id)).toEqual([
+            '0001',
+            '0002',
+            '0003',
+            '0010',
+            '10000',
+        ]);
+        expect(tickets).toEqual(
+            [
                 {
                     id: '0001',
+                    title: 'Ticket 0001',
                     status: 'closed',
-                    frontmatter: { reason: 'duplicate', 'duplicate-of': '0010' },
+                    reason: 'duplicate',
+                    duplicateOf: '0010',
+                    dependsOn: [],
                 },
-            ];
-            for (const { id, status, frontmatter } of examples) {
-                await writeTicket(cwd, id, status, frontmatter as Frontmatter);
-            }
-            const tickets = await getTicketList(relative(Deno.cwd(), cwd));
-            expect(tickets.map((ticket) => ticket.id)).toEqual([
-                '0001',
-                '0002',
-                '0003',
-                '0010',
-                '10000',
-            ]);
-            expect(tickets).toEqual(
-                [
-                    {
-                        id: '0001',
-                        title: 'Ticket 0001',
-                        status: 'closed',
-                        reason: 'duplicate',
-                        duplicateOf: '0010',
-                        dependsOn: [],
-                    },
-                    {
-                        id: '0002',
-                        title: 'Ticket 0002',
-                        status: 'closed',
-                        reason: 'dismissed',
-                        dependsOn: [],
-                    },
-                    { id: '0003', title: 'Ticket 0003', status: 'active', dependsOn: [] },
-                    {
-                        id: '0010',
-                        title: 'Ticket 0010',
-                        status: 'closed',
-                        reason: 'done',
-                        dependsOn: [],
-                    },
-                    {
-                        id: '10000',
-                        title: 'Ticket 10000',
-                        status: 'open',
-                        dependsOn: ['0002', '0003'],
-                    },
-                ].map((ticket) => ({
-                    ...ticket,
-                    path: join(
-                        cwd,
-                        '.coderail',
-                        'tickets',
-                        ticket.status,
-                        `${ticket.id}-ticket.md`,
-                    ),
-                    createdAt,
-                    updatedAt,
-                })),
-            );
-        });
-    },
-);
+                {
+                    id: '0002',
+                    title: 'Ticket 0002',
+                    status: 'closed',
+                    reason: 'dismissed',
+                    dependsOn: [],
+                },
+                { id: '0003', title: 'Ticket 0003', status: 'active', dependsOn: [] },
+                {
+                    id: '0010',
+                    title: 'Ticket 0010',
+                    status: 'closed',
+                    reason: 'done',
+                    dependsOn: [],
+                },
+                {
+                    id: '10000',
+                    title: 'Ticket 10000',
+                    status: 'open',
+                    dependsOn: ['0002', '0003'],
+                },
+            ].map((ticket) => ({
+                ...ticket,
+                path: join(cwd, '.coderail', 'tickets', ticket.status, `${ticket.id}-ticket.md`),
+                createdAt,
+                updatedAt,
+            })),
+        );
+    });
+});
 
 Deno.test('getTicketList tolerates missing directories and ignores unrelated entries', async () => {
     await withWorkspace(async (cwd) => {

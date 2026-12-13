@@ -127,164 +127,150 @@ function transport(
     return { calls, fetcher };
 }
 
-Deno.test(
-    'stable identity resolves lightweight/annotated tags and reads exact tagged notes',
-    async () => {
-        await fixture(async (root, commit) => {
-            const expected = {
-                tag: 'v0.1.0',
-                version: '0.1.0',
-                commit,
-                notes: '### Added\n\n- Authored notes.',
-            };
-            expect(await stableIdentity(root, 'v0.1.0', commit)).toEqual(expected);
-            await git(root, 'tag', '-d', 'v0.1.0');
-            await git(root, 'tag', '-a', 'v0.1.0', '-m', 'Annotated');
-            expect(await stableIdentity(root, 'v0.1.0', commit)).toEqual(expected);
-            // Working files must never supply notes, even when they differ from the tag.
-            await Deno.writeTextFile(join(root, 'CHANGELOG.md'), 'Moving main notes');
-            expect(await stableIdentity(root, 'v0.1.0', commit)).toEqual(expected);
-            for (const tag of ['0.1.0', 'v00.1.0', 'v0.1.0-beta', 'v0.1.0/extra']) {
-                await expect(stableIdentity(root, tag, commit)).rejects.toThrow();
-            }
-            await expect(stableIdentity(root, 'v0.1.0', 'a'.repeat(40))).rejects.toThrow();
-        });
-    },
-);
+Deno.test('stable identity resolves lightweight/annotated tags and reads exact tagged notes', async () => {
+    await fixture(async (root, commit) => {
+        const expected = {
+            tag: 'v0.1.0',
+            version: '0.1.0',
+            commit,
+            notes: '### Added\n\n- Authored notes.',
+        };
+        expect(await stableIdentity(root, 'v0.1.0', commit)).toEqual(expected);
+        await git(root, 'tag', '-d', 'v0.1.0');
+        await git(root, 'tag', '-a', 'v0.1.0', '-m', 'Annotated');
+        expect(await stableIdentity(root, 'v0.1.0', commit)).toEqual(expected);
+        // Working files must never supply notes, even when they differ from the tag.
+        await Deno.writeTextFile(join(root, 'CHANGELOG.md'), 'Moving main notes');
+        expect(await stableIdentity(root, 'v0.1.0', commit)).toEqual(expected);
+        for (const tag of ['0.1.0', 'v00.1.0', 'v0.1.0-beta', 'v0.1.0/extra']) {
+            await expect(stableIdentity(root, tag, commit)).rejects.toThrow();
+        }
+        await expect(stableIdentity(root, 'v0.1.0', 'a'.repeat(40))).rejects.toThrow();
+    });
+});
 
-Deno.test(
-    'stable publication checks all twelve assets before public creation then uploads exactly twelve',
-    async () => {
-        await fixture(async (root, commit, output) => {
-            const mock = transport();
-            await publishStable(root, 'v0.1.0', commit, output, 'token', mock.fetcher);
-            expect(mock.calls.length).toBe(17);
-            expect(mock.calls[0]?.method).toBe('GET');
-            expect(mock.calls[1]).toEqual({
-                url: 'https://api.github.com/repos/pavelmudroch/coderail/releases',
-                method: 'POST',
-                body: {
-                    tag_name: 'v0.1.0',
-                    target_commitish: commit,
-                    name: 'v0.1.0',
-                    body: '### Added\n\n- Authored notes.',
-                    draft: false,
-                    prerelease: false,
-                    make_latest: 'false',
-                },
-            });
-            expect(
-                mock.calls.slice(2, 14).map((call) => new URL(call.url).searchParams.get('name')),
-            ).toEqual(
-                targets.flatMap((target) => [
-                    `coderail-${target}.zip`,
-                    `coderail-${target}.zip.sha256`,
-                ]),
-            );
-            expect(
-                mock.calls
-                    .slice(2, 14)
-                    .every((call) =>
-                        call.url.startsWith(
-                            'https://uploads.github.com/repos/pavelmudroch/coderail/releases/42/assets?',
-                        ),
-                    ),
-            ).toBe(true);
+Deno.test('stable publication checks all twelve assets before public creation then uploads exactly twelve', async () => {
+    await fixture(async (root, commit, output) => {
+        const mock = transport();
+        await publishStable(root, 'v0.1.0', commit, output, 'token', mock.fetcher);
+        expect(mock.calls.length).toBe(17);
+        expect(mock.calls[0]?.method).toBe('GET');
+        expect(mock.calls[1]).toEqual({
+            url: 'https://api.github.com/repos/pavelmudroch/coderail/releases',
+            method: 'POST',
+            body: {
+                tag_name: 'v0.1.0',
+                target_commitish: commit,
+                name: 'v0.1.0',
+                body: '### Added\n\n- Authored notes.',
+                draft: false,
+                prerelease: false,
+                make_latest: 'false',
+            },
         });
-    },
-);
-
-Deno.test(
-    'missing builds, missing sidecars, corruption and mismatched packages never create a release',
-    async () => {
-        await fixture(async (root, commit, output) => {
-            for (const name of targets.flatMap((target) => [
+        expect(
+            mock.calls.slice(2, 14).map((call) => new URL(call.url).searchParams.get('name')),
+        ).toEqual(
+            targets.flatMap((target) => [
                 `coderail-${target}.zip`,
                 `coderail-${target}.zip.sha256`,
-            ])) {
-                const path = join(output, name);
-                const bytes = await Deno.readFile(path);
-                for (const corrupt of [false, true]) {
-                    const mock = transport();
-                    if (corrupt) {
-                        await Deno.writeTextFile(path, 'corrupt');
-                    } else {
-                        await Deno.remove(path);
-                    }
-                    await expect(
-                        publishStable(root, 'v0.1.0', commit, output, 'token', mock.fetcher),
-                    ).rejects.toThrow('package checks');
-                    expect(mock.calls).toEqual([]);
-                    await Deno.writeFile(path, bytes);
-                }
-            }
-            // An otherwise valid archive from a different source commit is also rejected.
-            const mock = transport();
-            await git(root, 'commit', '--allow-empty', '-qm', 'Different source');
-            const next = await git(root, 'rev-parse', 'HEAD');
-            await git(root, 'tag', '-f', 'v0.1.0');
-            await expect(
-                publishStable(root, 'v0.1.0', next, output, 'token', mock.fetcher),
-            ).rejects.toThrow('package checks');
-            expect(mock.calls).toEqual([]);
-        });
-    },
-);
+            ]),
+        );
+        expect(
+            mock.calls
+                .slice(2, 14)
+                .every((call) =>
+                    call.url.startsWith(
+                        'https://uploads.github.com/repos/pavelmudroch/coderail/releases/42/assets?',
+                    ),
+                ),
+        ).toBe(true);
+    });
+});
 
-Deno.test(
-    'identity failures prevent creation; release failures retain public partial state without cleanup or retry',
-    async () => {
-        await fixture(async (root, commit, output) => {
-            for (const failure of ['existing', 'create', 'upload'] as const) {
-                const mock = transport(failure);
+Deno.test('missing builds, missing sidecars, corruption and mismatched packages never create a release', async () => {
+    await fixture(async (root, commit, output) => {
+        for (const name of targets.flatMap((target) => [
+            `coderail-${target}.zip`,
+            `coderail-${target}.zip.sha256`,
+        ])) {
+            const path = join(output, name);
+            const bytes = await Deno.readFile(path);
+            for (const corrupt of [false, true]) {
+                const mock = transport();
+                if (corrupt) {
+                    await Deno.writeTextFile(path, 'corrupt');
+                } else {
+                    await Deno.remove(path);
+                }
                 await expect(
                     publishStable(root, 'v0.1.0', commit, output, 'token', mock.fetcher),
-                ).rejects.toThrow(
-                    failure === 'existing'
-                        ? 'existing release'
-                        : failure === 'create'
-                          ? 'public creation'
-                          : 'upload coderail-',
-                );
-                expect(mock.calls.length).toBe(
-                    failure === 'existing' ? 1 : failure === 'create' ? 2 : 5,
-                );
-                expect(mock.calls.every((call) => ['GET', 'POST'].includes(call.method))).toBe(
-                    true,
-                );
+                ).rejects.toThrow('package checks');
+                expect(mock.calls).toEqual([]);
+                await Deno.writeFile(path, bytes);
             }
-            const partial = transport('upload');
+        }
+        // An otherwise valid archive from a different source commit is also rejected.
+        const mock = transport();
+        await git(root, 'commit', '--allow-empty', '-qm', 'Different source');
+        const next = await git(root, 'rev-parse', 'HEAD');
+        await git(root, 'tag', '-f', 'v0.1.0');
+        await expect(
+            publishStable(root, 'v0.1.0', next, output, 'token', mock.fetcher),
+        ).rejects.toThrow('package checks');
+        expect(mock.calls).toEqual([]);
+    });
+});
+
+Deno.test('identity failures prevent creation; release failures retain public partial state without cleanup or retry', async () => {
+    await fixture(async (root, commit, output) => {
+        for (const failure of ['existing', 'create', 'upload'] as const) {
+            const mock = transport(failure);
             await expect(
-                publishStable(root, 'v0.1.0', commit, output, 'token', partial.fetcher),
-            ).rejects.toThrow('retained with 2/12 confirmed uploads');
-            const mock = transport();
-            await expect(
-                publishStable(root, 'v0.1.1', commit, output, 'token', mock.fetcher),
-            ).rejects.toThrow();
-            expect(mock.calls).toEqual([]);
-            await git(root, 'tag', 'v0.1.1');
-            await expect(
-                publishStable(root, 'v0.1.1', commit, output, 'token', mock.fetcher),
-            ).rejects.toThrow('source version');
-            expect(mock.calls).toEqual([]);
-            await Deno.writeTextFile(join(root, 'CHANGELOG.md'), '## [Unreleased]\n');
-            await git(root, 'add', 'CHANGELOG.md');
-            await git(root, 'commit', '-qm', 'Missing notes');
-            await git(root, 'tag', '-f', 'v0.1.0');
-            await expect(
-                publishStable(
-                    root,
-                    'v0.1.0',
-                    await git(root, 'rev-parse', 'HEAD'),
-                    output,
-                    'token',
-                    mock.fetcher,
-                ),
-            ).rejects.toThrow('changelog');
-            expect(mock.calls).toEqual([]);
-        });
-    },
-);
+                publishStable(root, 'v0.1.0', commit, output, 'token', mock.fetcher),
+            ).rejects.toThrow(
+                failure === 'existing'
+                    ? 'existing release'
+                    : failure === 'create'
+                      ? 'public creation'
+                      : 'upload coderail-',
+            );
+            expect(mock.calls.length).toBe(
+                failure === 'existing' ? 1 : failure === 'create' ? 2 : 5,
+            );
+            expect(mock.calls.every((call) => ['GET', 'POST'].includes(call.method))).toBe(true);
+        }
+        const partial = transport('upload');
+        await expect(
+            publishStable(root, 'v0.1.0', commit, output, 'token', partial.fetcher),
+        ).rejects.toThrow('retained with 2/12 confirmed uploads');
+        const mock = transport();
+        await expect(
+            publishStable(root, 'v0.1.1', commit, output, 'token', mock.fetcher),
+        ).rejects.toThrow();
+        expect(mock.calls).toEqual([]);
+        await git(root, 'tag', 'v0.1.1');
+        await expect(
+            publishStable(root, 'v0.1.1', commit, output, 'token', mock.fetcher),
+        ).rejects.toThrow('source version');
+        expect(mock.calls).toEqual([]);
+        await Deno.writeTextFile(join(root, 'CHANGELOG.md'), '## [Unreleased]\n');
+        await git(root, 'add', 'CHANGELOG.md');
+        await git(root, 'commit', '-qm', 'Missing notes');
+        await git(root, 'tag', '-f', 'v0.1.0');
+        await expect(
+            publishStable(
+                root,
+                'v0.1.0',
+                await git(root, 'rev-parse', 'HEAD'),
+                output,
+                'token',
+                mock.fetcher,
+            ),
+        ).rejects.toThrow('changelog');
+        expect(mock.calls).toEqual([]);
+    });
+});
 
 Deno.test('promotion follows complete uploads and compares stable versions safely', async () => {
     await fixture(async (root, commit, output) => {

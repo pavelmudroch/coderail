@@ -308,61 +308,53 @@ Deno.test('latest request failures leave the installation unchanged', async () =
     });
 });
 
-Deno.test(
-    'upgrade bootstraps a custom root, restores same version and permits downgrades',
-    async () => {
-        await installation(async (root) => {
-            const first = await commandFor(root);
-            await first.run();
-            const target = await launcherTarget(root, Deno.build.os === 'windows');
-            expect(target).toContain('cr-2.10.0');
-            await Deno.remove(join(root, 'instructions/a.md'));
-            await Deno.writeTextFile(join(root, 'templates/personal'), 'personal');
-            await first.run();
-            expect(await Deno.readTextFile(join(root, 'instructions/a.md'))).toBe('instruction');
-            expect(await launcherTarget(root, Deno.build.os === 'windows')).toBe(target);
-            const older = await commandFor(root, '1.0.0');
-            await older.run(['--version', 'v1']);
-            expect(await launcherTarget(root, Deno.build.os === 'windows')).toContain('cr-1.0.0');
-            expect(await Deno.readTextFile(join(root, 'templates/personal'))).toBe('personal');
-            const output = first.messages.join('\n');
-            expect(output).toContain('Activated');
-            expect(output).toContain('Completed writes (');
-            expect(output).toContain(`"${join(root, 'instructions/a.md')}"`);
-            expect(output).toContain('Manifest saved: yes');
-            expect(output).toContain('Skipped (0)');
-        });
-    },
-);
+Deno.test('upgrade bootstraps a custom root, restores same version and permits downgrades', async () => {
+    await installation(async (root) => {
+        const first = await commandFor(root);
+        await first.run();
+        const target = await launcherTarget(root, Deno.build.os === 'windows');
+        expect(target).toContain('cr-2.10.0');
+        await Deno.remove(join(root, 'instructions/a.md'));
+        await Deno.writeTextFile(join(root, 'templates/personal'), 'personal');
+        await first.run();
+        expect(await Deno.readTextFile(join(root, 'instructions/a.md'))).toBe('instruction');
+        expect(await launcherTarget(root, Deno.build.os === 'windows')).toBe(target);
+        const older = await commandFor(root, '1.0.0');
+        await older.run(['--version', 'v1']);
+        expect(await launcherTarget(root, Deno.build.os === 'windows')).toContain('cr-1.0.0');
+        expect(await Deno.readTextFile(join(root, 'templates/personal'))).toBe('personal');
+        const output = first.messages.join('\n');
+        expect(output).toContain('Activated');
+        expect(output).toContain('Completed writes (');
+        expect(output).toContain(`"${join(root, 'instructions/a.md')}"`);
+        expect(output).toContain('Manifest saved: yes');
+        expect(output).toContain('Skipped (0)');
+    });
+});
 
-Deno.test(
-    'upgrade conflict preflight, declines and approvals preserve actual baselines',
-    async () => {
-        await installation(async (root) => {
-            await Deno.mkdir(join(root, 'templates'));
-            await Deno.writeTextFile(join(root, 'templates/default.md'), 'personal');
-            const { run, messages } = await commandFor(root);
-            await expect(run()).rejects.toThrow('force');
-            expect(messages.join('\n')).toContain(`preflight failed for installation "${root}"`);
-            expect(messages.join('\n')).toContain('installed files were not changed');
-            expect(messages.join('\n')).not.toContain('partially changed');
-            await expect(Deno.stat(join(root, 'bin'))).rejects.toThrow();
-            await expect(run(['--force'])).rejects.toThrow('confirmation');
-            await run(['--force', '--no']);
-            expect(await Deno.readTextFile(join(root, 'templates/default.md'))).toBe('personal');
-            const manifest = await InstallManifest.load(join(root, DISTRIBUTION_MANIFEST));
-            expect(manifest?.files.some((file) => file.path === 'templates/default.md')).toBe(
-                false,
-            );
-            expect(messages.join('\n')).toContain('Declined');
-            expect(messages.join('\n')).toContain(
-                `Skipped (1)\n"${join(root, 'templates/default.md')}"`,
-            );
-            await run(['--force', '--yes']);
-            expect(await Deno.readTextFile(join(root, 'templates/default.md'))).toBe('template');
-        });
-    },
-);
+Deno.test('upgrade conflict preflight, declines and approvals preserve actual baselines', async () => {
+    await installation(async (root) => {
+        await Deno.mkdir(join(root, 'templates'));
+        await Deno.writeTextFile(join(root, 'templates/default.md'), 'personal');
+        const { run, messages } = await commandFor(root);
+        await expect(run()).rejects.toThrow('force');
+        expect(messages.join('\n')).toContain(`preflight failed for installation "${root}"`);
+        expect(messages.join('\n')).toContain('installed files were not changed');
+        expect(messages.join('\n')).not.toContain('partially changed');
+        await expect(Deno.stat(join(root, 'bin'))).rejects.toThrow();
+        await expect(run(['--force'])).rejects.toThrow('confirmation');
+        await run(['--force', '--no']);
+        expect(await Deno.readTextFile(join(root, 'templates/default.md'))).toBe('personal');
+        const manifest = await InstallManifest.load(join(root, DISTRIBUTION_MANIFEST));
+        expect(manifest?.files.some((file) => file.path === 'templates/default.md')).toBe(false);
+        expect(messages.join('\n')).toContain('Declined');
+        expect(messages.join('\n')).toContain(
+            `Skipped (1)\n"${join(root, 'templates/default.md')}"`,
+        );
+        await run(['--force', '--yes']);
+        expect(await Deno.readTextFile(join(root, 'templates/default.md'))).toBe('template');
+    });
+});
 
 Deno.test('upgrade contention and cancellation never activate', async () => {
     await installation(async (root) => {
@@ -377,478 +369,451 @@ Deno.test('upgrade contention and cancellation never activate', async () => {
     });
 });
 
-Deno.test(
-    'release validation and cancellation during confirmation leave custom roots unchanged',
-    async () => {
-        await installation(async (root) => {
-            await Deno.mkdir(join(root, 'templates'));
-            const template = join(root, 'templates/default.md');
-            await Deno.writeTextFile(template, 'personal');
-            const platform = targetTriple(Deno.build.os, Deno.build.arch);
-            for (const invalid of [true, false]) {
-                const mock = await fixture({
-                    platform,
-                    entries: entries(invalid ? '1.0.0' : '2.10.0', platform),
-                });
-                const controller = new AbortController();
-                const messages: string[] = [];
-                let confirmations = 0;
-                captureLog(messages);
-                Log.confirm = (message) => {
-                    expect(message).toContain(`"${template}"`);
-                    confirmations++;
-                    controller.abort();
-                    return true;
-                };
-                const command = new Upgrade({
-                    fetcher: mock.fetcher,
-                    interactive: true,
-                });
-                await expect(
-                    command.run({
-                        context: { installRoot: root, currentWorkingDirectory: root },
-                        configuration: { nonInteractive: true } as Configuration,
-                        parsedArguments: command.parseArguments(['--force']),
-                        signal: controller.signal,
-                    }),
-                ).rejects.toThrow();
-                expect(confirmations).toBe(invalid ? 0 : 1);
-                expect(messages.join('\n')).toContain(
-                    `preflight failed for installation "${root}"`,
-                );
-                expect(messages.join('\n')).not.toContain('partially changed');
-                expect(await Deno.readTextFile(template)).toBe('personal');
-                expect(Array.from(Deno.readDirSync(root), (entry) => entry.name)).toEqual([
-                    'templates',
-                ]);
-            }
-        });
-    },
-);
-
-Deno.test(
-    'all confirmations precede stale cleanup, then assets, manifest, activation and retirement',
-    async () => {
-        await installation(async (root) => {
-            await (await commandFor(root, '1.0.0')).run();
-            const previous = await launcherTarget(root, Deno.build.os === 'windows');
-            // Keep a stale owned binary distinct from the running and current targets.
-            const stale = join(root, 'libexec', 'cr-0.1.0');
-            await Deno.writeTextFile(stale, 'stale');
-            const { fingerprint } = await import('../../src/install-manifest/capture.ts');
-            const manifest = await InstallManifest.load(join(root, DISTRIBUTION_MANIFEST));
-            if (!manifest) {
-                throw new Error('Missing manifest');
-            }
-            manifest.files.push({
-                path: 'libexec/cr-0.1.0',
-                ...(await fingerprint(stale)),
-            });
-            await InstallManifest.save(join(root, DISTRIBUTION_MANIFEST), manifest);
-            await Deno.writeTextFile(join(root, 'templates/default.md'), 'edited');
-            await Deno.writeTextFile(join(root, 'instructions/a.md'), 'edited');
-            const platform = targetTriple(Deno.build.os, Deno.build.arch);
+Deno.test('release validation and cancellation during confirmation leave custom roots unchanged', async () => {
+    await installation(async (root) => {
+        await Deno.mkdir(join(root, 'templates'));
+        const template = join(root, 'templates/default.md');
+        await Deno.writeTextFile(template, 'personal');
+        const platform = targetTriple(Deno.build.os, Deno.build.arch);
+        for (const invalid of [true, false]) {
             const mock = await fixture({
                 platform,
-                entries: entries('2.10.0', platform),
+                entries: entries(invalid ? '1.0.0' : '2.10.0', platform),
             });
-            const events: string[] = [];
-            captureLog([]);
-            Log.confirm = () => {
-                expect(mock.calls.filter((call) => call.includes('/releases/assets/')).length).toBe(
-                    2,
-                );
-                expect(Deno.readTextFileSync(stale)).toBe('stale');
-                events.push('confirm');
+            const controller = new AbortController();
+            const messages: string[] = [];
+            let confirmations = 0;
+            captureLog(messages);
+            Log.confirm = (message) => {
+                expect(message).toContain(`"${template}"`);
+                confirmations++;
+                controller.abort();
                 return true;
             };
             const command = new Upgrade({
                 fetcher: mock.fetcher,
                 interactive: true,
             });
-            const remove = Deno.remove;
-            const copy = Deno.copyFile;
-            const rename = Deno.rename;
-            Deno.remove = async (path, options) => {
-                if (String(path) === stale) {
-                    events.push('stale');
-                }
-                if (String(path) === previous) {
-                    events.push('retire');
-                }
-                return await remove(path, options);
-            };
-            Deno.copyFile = async (source, destination) => {
-                if (String(destination).startsWith(root)) {
-                    events.push('asset');
-                }
-                return await copy(source, destination);
-            };
-            Deno.rename = async (source, destination) => {
-                if (String(destination) === join(root, DISTRIBUTION_MANIFEST)) {
-                    events.push('manifest');
-                }
-                if (String(destination).startsWith(join(root, 'bin'))) {
-                    events.push('activate');
-                }
-                return await rename(source, destination);
-            };
-            try {
-                await command.run({
+            await expect(
+                command.run({
                     context: { installRoot: root, currentWorkingDirectory: root },
                     configuration: { nonInteractive: true } as Configuration,
                     parsedArguments: command.parseArguments(['--force']),
-                    signal: new AbortController().signal,
-                });
-            } finally {
-                Deno.remove = remove;
-                Deno.copyFile = copy;
-                Deno.rename = rename;
-            }
-            expect(events.slice(0, 3)).toEqual(['confirm', 'confirm', 'stale']);
-            expect(events.indexOf('asset')).toBeGreaterThan(events.indexOf('stale'));
-            expect(events.indexOf('asset')).toBeLessThan(events.indexOf('activate'));
-            expect(events.filter((event) => event === 'manifest').length).toBeGreaterThanOrEqual(2);
-            expect(events.indexOf('manifest', events.indexOf('asset'))).toBeLessThan(
-                events.indexOf('activate'),
-            );
-            expect(events.indexOf('retire')).toBeGreaterThan(events.indexOf('activate'));
-            expect(
-                (await InstallManifest.load(join(root, DISTRIBUTION_MANIFEST)))?.files.some(
-                    (file) => file.path === 'libexec/cr-0.1.0',
-                ),
-            ).toBe(false);
+                    signal: controller.signal,
+                }),
+            ).rejects.toThrow();
+            expect(confirmations).toBe(invalid ? 0 : 1);
+            expect(messages.join('\n')).toContain(`preflight failed for installation "${root}"`);
+            expect(messages.join('\n')).not.toContain('partially changed');
+            expect(await Deno.readTextFile(template)).toBe('personal');
+            expect(Array.from(Deno.readDirSync(root), (entry) => entry.name)).toEqual([
+                'templates',
+            ]);
+        }
+    });
+});
+
+Deno.test('all confirmations precede stale cleanup, then assets, manifest, activation and retirement', async () => {
+    await installation(async (root) => {
+        await (await commandFor(root, '1.0.0')).run();
+        const previous = await launcherTarget(root, Deno.build.os === 'windows');
+        // Keep a stale owned binary distinct from the running and current targets.
+        const stale = join(root, 'libexec', 'cr-0.1.0');
+        await Deno.writeTextFile(stale, 'stale');
+        const { fingerprint } = await import('../../src/install-manifest/capture.ts');
+        const manifest = await InstallManifest.load(join(root, DISTRIBUTION_MANIFEST));
+        if (!manifest) {
+            throw new Error('Missing manifest');
+        }
+        manifest.files.push({
+            path: 'libexec/cr-0.1.0',
+            ...(await fingerprint(stale)),
         });
-    },
-);
-
-Deno.test(
-    'asset, manifest and activation failures report partial progress and custom-root recovery',
-    async () => {
-        for (const failure of ['binary', 'asset', 'manifest', 'activation']) {
-            await installation(async (root) => {
-                const initial = await commandFor(root);
-                await initial.run();
-                const original = await launcherTarget(root, Deno.build.os === 'windows');
-                const next = await commandFor(root, '1.0.0');
-                const copy = Deno.copyFile;
-                const rename = Deno.rename;
-                const open = Deno.open;
-                Deno.open = (path, options) =>
-                    failure === 'binary' && String(path).startsWith(join(root, 'libexec'))
-                        ? Promise.reject(new Error('injected binary staging failure'))
-                        : open(path, options);
-                Deno.copyFile = (source, destination) => {
-                    if (failure === 'asset' && String(destination).startsWith(root)) {
-                        return Promise.reject(new Error('injected asset failure'));
-                    }
-                    return copy(source, destination);
-                };
-                Deno.rename = (source, destination) => {
-                    if (
-                        (failure === 'manifest' &&
-                            String(destination) === join(root, DISTRIBUTION_MANIFEST)) ||
-                        (failure === 'activation' &&
-                            String(destination).startsWith(join(root, 'bin')))
-                    ) {
-                        return Promise.reject(new Error('injected rename failure'));
-                    }
-                    return rename(source, destination);
-                };
-                try {
-                    await expect(next.run()).rejects.toThrow();
-                } finally {
-                    Deno.copyFile = copy;
-                    Deno.rename = rename;
-                    Deno.open = open;
-                }
-                expect(await launcherTarget(root, Deno.build.os === 'windows')).toBe(original);
-                const output = next.messages.join('\n');
-                expect(output).toContain(root);
-                expect(output).toContain('partially changed');
-                expect(output).toContain('Activation did not complete');
-                expect(output).toContain('Preserve user templates');
-                expect(output).toContain('curl -fsSL');
-                expect(output).toContain('install.sh');
-                if (failure === 'binary') {
-                    expect(output).toContain('Completed writes: unknown');
-                    expect(output).toContain('Completed removals: unknown');
-                    expect(output).toContain(
-                        'Manifest saved: unknown; inspect the distribution manifest',
-                    );
-                } else if (failure === 'asset') {
-                    expect(output).toContain('Completed writes (0)');
-                    expect(output).toContain('Completed removals (0)');
-                    expect(output).toContain('Manifest saved: yes');
-                } else {
-                    expect(output).toContain('Completed writes (2)');
-                    expect(output).toContain(`"${join(root, 'instructions/a.md')}"`);
-                    expect(output).toContain('Completed removals (0)');
-                    expect(output).toContain(
-                        failure === 'manifest' ? 'Manifest saved: no' : 'Manifest saved: yes',
-                    );
-                    expect(output).not.toContain('Manifest saved: unknown');
-                    expect(output).not.toContain('Completed writes: unknown');
-                    expect(output).not.toContain('Completed removals: unknown');
-                }
-            });
-        }
-    },
-);
-
-Deno.test(
-    'mid-apply failures report only completed writes and removals before saving ownership',
-    async () => {
-        for (const failure of ['write', 'remove']) {
-            await installation(async (root) => {
-                await (await commandFor(root)).run();
-                const original = await launcherTarget(root, Deno.build.os === 'windows');
-                const manifest = await InstallManifest.load(join(root, DISTRIBUTION_MANIFEST));
-                if (!manifest) {
-                    throw new Error('Missing manifest');
-                }
-                const { fingerprint } = await import('../../src/install-manifest/capture.ts');
-                for (const name of ['obsolete-one', 'obsolete-two']) {
-                    const path = `templates/${name}`;
-                    await Deno.writeTextFile(join(root, path), name);
-                    manifest.files.push({
-                        path,
-                        ...(await fingerprint(join(root, path))),
-                    });
-                }
-                await InstallManifest.save(join(root, DISTRIBUTION_MANIFEST), manifest);
-                const next = await commandFor(root, '1.0.0');
-                const copy = Deno.copyFile;
-                const lstat = Deno.lstat;
-                let writing = false;
-                Deno.copyFile = (source, destination) => {
-                    writing = true;
-                    return failure === 'write' &&
-                        String(destination) === join(root, 'templates/default.md')
-                        ? Promise.reject(new Error('second write failed'))
-                        : copy(source, destination);
-                };
-                Deno.lstat = (path) =>
-                    failure === 'remove' &&
-                    writing &&
-                    String(path) === join(root, 'templates/obsolete-two')
-                        ? Promise.reject(new Error('second removal inspection failed'))
-                        : lstat(path);
-                try {
-                    await expect(next.run()).rejects.toThrow();
-                } finally {
-                    Deno.copyFile = copy;
-                    Deno.lstat = lstat;
-                }
-                const output = next.messages.join('\n');
-                expect(output).toContain('Manifest saved: yes');
-                expect(output).toContain('Activation did not complete');
-                expect(output).not.toContain('Activated');
-                expect(await launcherTarget(root, Deno.build.os === 'windows')).toBe(original);
-                expect(output).toContain(`"${join(root, 'instructions/a.md')}"`);
-                const saved = await InstallManifest.load(join(root, DISTRIBUTION_MANIFEST));
-                if (failure === 'write') {
-                    expect(output).toContain('Completed writes (1)');
-                    expect(output).not.toContain(join(root, 'templates/default.md'));
-                    expect(output).toContain('Completed removals (0)');
-                } else {
-                    expect(output).toContain('Completed writes (2)');
-                    expect(output).toContain(
-                        `Completed removals (1)\n"${join(root, 'templates/obsolete-one')}"`,
-                    );
-                    expect(
-                        saved?.files.some((file) => file.path === 'templates/obsolete-one'),
-                    ).toBe(false);
-                    await expect(Deno.stat(join(root, 'templates/obsolete-one'))).rejects.toThrow();
-                }
-                expect(saved?.files.some((file) => file.path === 'templates/obsolete-two')).toBe(
-                    true,
-                );
-                expect(await Deno.readTextFile(join(root, 'templates/obsolete-two'))).toBe(
-                    'obsolete-two',
-                );
-            });
-        }
-    },
-);
-
-Deno.test(
-    'physical bootstrap binary is reused; retired binaries and residual failures are reported',
-    async () => {
-        await installation(async (root) => {
-            const platform = targetTriple(Deno.build.os, Deno.build.arch);
-            const contents = entries('2.10.0', platform);
-            const binary = contents[0];
-            if (!binary) {
-                throw new Error('Missing fixture binary');
+        await InstallManifest.save(join(root, DISTRIBUTION_MANIFEST), manifest);
+        await Deno.writeTextFile(join(root, 'templates/default.md'), 'edited');
+        await Deno.writeTextFile(join(root, 'instructions/a.md'), 'edited');
+        const platform = targetTriple(Deno.build.os, Deno.build.arch);
+        const mock = await fixture({
+            platform,
+            entries: entries('2.10.0', platform),
+        });
+        const events: string[] = [];
+        captureLog([]);
+        Log.confirm = () => {
+            expect(mock.calls.filter((call) => call.includes('/releases/assets/')).length).toBe(2);
+            expect(Deno.readTextFileSync(stale)).toBe('stale');
+            events.push('confirm');
+            return true;
+        };
+        const command = new Upgrade({
+            fetcher: mock.fetcher,
+            interactive: true,
+        });
+        const remove = Deno.remove;
+        const copy = Deno.copyFile;
+        const rename = Deno.rename;
+        Deno.remove = async (path, options) => {
+            if (String(path) === stale) {
+                events.push('stale');
             }
-            await Deno.mkdir(join(root, 'libexec'));
-            const running = join(
-                root,
-                'libexec',
-                Deno.build.os === 'windows' ? 'cr-2.10.0.exe' : 'cr-2.10.0',
-            );
-            await Deno.writeFile(running, binary.data);
-            const mock = await fixture({ platform, entries: contents });
-            const command = new Upgrade({
-                fetcher: mock.fetcher,
-                runningExecutable: running,
-            });
+            if (String(path) === previous) {
+                events.push('retire');
+            }
+            return await remove(path, options);
+        };
+        Deno.copyFile = async (source, destination) => {
+            if (String(destination).startsWith(root)) {
+                events.push('asset');
+            }
+            return await copy(source, destination);
+        };
+        Deno.rename = async (source, destination) => {
+            if (String(destination) === join(root, DISTRIBUTION_MANIFEST)) {
+                events.push('manifest');
+            }
+            if (String(destination).startsWith(join(root, 'bin'))) {
+                events.push('activate');
+            }
+            return await rename(source, destination);
+        };
+        try {
             await command.run({
                 context: { installRoot: root, currentWorkingDirectory: root },
                 configuration: { nonInteractive: true } as Configuration,
-                parsedArguments: command.parseArguments([]),
+                parsedArguments: command.parseArguments(['--force']),
                 signal: new AbortController().signal,
             });
-            expect(await launcherTarget(root, Deno.build.os === 'windows')).toBe(running);
+        } finally {
+            Deno.remove = remove;
+            Deno.copyFile = copy;
+            Deno.rename = rename;
+        }
+        expect(events.slice(0, 3)).toEqual(['confirm', 'confirm', 'stale']);
+        expect(events.indexOf('asset')).toBeGreaterThan(events.indexOf('stale'));
+        expect(events.indexOf('asset')).toBeLessThan(events.indexOf('activate'));
+        expect(events.filter((event) => event === 'manifest').length).toBeGreaterThanOrEqual(2);
+        expect(events.indexOf('manifest', events.indexOf('asset'))).toBeLessThan(
+            events.indexOf('activate'),
+        );
+        expect(events.indexOf('retire')).toBeGreaterThan(events.indexOf('activate'));
+        expect(
+            (await InstallManifest.load(join(root, DISTRIBUTION_MANIFEST)))?.files.some(
+                (file) => file.path === 'libexec/cr-0.1.0',
+            ),
+        ).toBe(false);
+    });
+});
+
+Deno.test('asset, manifest and activation failures report partial progress and custom-root recovery', async () => {
+    for (const failure of ['binary', 'asset', 'manifest', 'activation']) {
+        await installation(async (root) => {
+            const initial = await commandFor(root);
+            await initial.run();
+            const original = await launcherTarget(root, Deno.build.os === 'windows');
             const next = await commandFor(root, '1.0.0');
-            const remove = Deno.remove;
-            Deno.remove = (path, options) =>
-                String(path) === running
-                    ? Promise.reject(new Error('file in use'))
-                    : remove(path, options);
+            const copy = Deno.copyFile;
+            const rename = Deno.rename;
+            const open = Deno.open;
+            Deno.open = (path, options) =>
+                failure === 'binary' && String(path).startsWith(join(root, 'libexec'))
+                    ? Promise.reject(new Error('injected binary staging failure'))
+                    : open(path, options);
+            Deno.copyFile = (source, destination) => {
+                if (failure === 'asset' && String(destination).startsWith(root)) {
+                    return Promise.reject(new Error('injected asset failure'));
+                }
+                return copy(source, destination);
+            };
+            Deno.rename = (source, destination) => {
+                if (
+                    (failure === 'manifest' &&
+                        String(destination) === join(root, DISTRIBUTION_MANIFEST)) ||
+                    (failure === 'activation' && String(destination).startsWith(join(root, 'bin')))
+                ) {
+                    return Promise.reject(new Error('injected rename failure'));
+                }
+                return rename(source, destination);
+            };
             try {
-                await next.run();
+                await expect(next.run()).rejects.toThrow();
             } finally {
-                Deno.remove = remove;
+                Deno.copyFile = copy;
+                Deno.rename = rename;
+                Deno.open = open;
             }
-            expect(next.messages.join('\n')).toContain('Residual executable');
-            expect(await launcherTarget(root, Deno.build.os === 'windows')).toContain('cr-1.0.0');
-            await next.run();
-            await expect(Deno.stat(running)).rejects.toThrow();
+            expect(await launcherTarget(root, Deno.build.os === 'windows')).toBe(original);
+            const output = next.messages.join('\n');
+            expect(output).toContain(root);
+            expect(output).toContain('partially changed');
+            expect(output).toContain('Activation did not complete');
+            expect(output).toContain('Preserve user templates');
+            expect(output).toContain('curl -fsSL');
+            expect(output).toContain('install.sh');
+            if (failure === 'binary') {
+                expect(output).toContain('Completed writes: unknown');
+                expect(output).toContain('Completed removals: unknown');
+                expect(output).toContain(
+                    'Manifest saved: unknown; inspect the distribution manifest',
+                );
+            } else if (failure === 'asset') {
+                expect(output).toContain('Completed writes (0)');
+                expect(output).toContain('Completed removals (0)');
+                expect(output).toContain('Manifest saved: yes');
+            } else {
+                expect(output).toContain('Completed writes (2)');
+                expect(output).toContain(`"${join(root, 'instructions/a.md')}"`);
+                expect(output).toContain('Completed removals (0)');
+                expect(output).toContain(
+                    failure === 'manifest' ? 'Manifest saved: no' : 'Manifest saved: yes',
+                );
+                expect(output).not.toContain('Manifest saved: unknown');
+                expect(output).not.toContain('Completed writes: unknown');
+                expect(output).not.toContain('Completed removals: unknown');
+            }
         });
-    },
-);
+    }
+});
+
+Deno.test('mid-apply failures report only completed writes and removals before saving ownership', async () => {
+    for (const failure of ['write', 'remove']) {
+        await installation(async (root) => {
+            await (await commandFor(root)).run();
+            const original = await launcherTarget(root, Deno.build.os === 'windows');
+            const manifest = await InstallManifest.load(join(root, DISTRIBUTION_MANIFEST));
+            if (!manifest) {
+                throw new Error('Missing manifest');
+            }
+            const { fingerprint } = await import('../../src/install-manifest/capture.ts');
+            for (const name of ['obsolete-one', 'obsolete-two']) {
+                const path = `templates/${name}`;
+                await Deno.writeTextFile(join(root, path), name);
+                manifest.files.push({
+                    path,
+                    ...(await fingerprint(join(root, path))),
+                });
+            }
+            await InstallManifest.save(join(root, DISTRIBUTION_MANIFEST), manifest);
+            const next = await commandFor(root, '1.0.0');
+            const copy = Deno.copyFile;
+            const lstat = Deno.lstat;
+            let writing = false;
+            Deno.copyFile = (source, destination) => {
+                writing = true;
+                return failure === 'write' &&
+                    String(destination) === join(root, 'templates/default.md')
+                    ? Promise.reject(new Error('second write failed'))
+                    : copy(source, destination);
+            };
+            Deno.lstat = (path) =>
+                failure === 'remove' &&
+                writing &&
+                String(path) === join(root, 'templates/obsolete-two')
+                    ? Promise.reject(new Error('second removal inspection failed'))
+                    : lstat(path);
+            try {
+                await expect(next.run()).rejects.toThrow();
+            } finally {
+                Deno.copyFile = copy;
+                Deno.lstat = lstat;
+            }
+            const output = next.messages.join('\n');
+            expect(output).toContain('Manifest saved: yes');
+            expect(output).toContain('Activation did not complete');
+            expect(output).not.toContain('Activated');
+            expect(await launcherTarget(root, Deno.build.os === 'windows')).toBe(original);
+            expect(output).toContain(`"${join(root, 'instructions/a.md')}"`);
+            const saved = await InstallManifest.load(join(root, DISTRIBUTION_MANIFEST));
+            if (failure === 'write') {
+                expect(output).toContain('Completed writes (1)');
+                expect(output).not.toContain(join(root, 'templates/default.md'));
+                expect(output).toContain('Completed removals (0)');
+            } else {
+                expect(output).toContain('Completed writes (2)');
+                expect(output).toContain(
+                    `Completed removals (1)\n"${join(root, 'templates/obsolete-one')}"`,
+                );
+                expect(saved?.files.some((file) => file.path === 'templates/obsolete-one')).toBe(
+                    false,
+                );
+                await expect(Deno.stat(join(root, 'templates/obsolete-one'))).rejects.toThrow();
+            }
+            expect(saved?.files.some((file) => file.path === 'templates/obsolete-two')).toBe(true);
+            expect(await Deno.readTextFile(join(root, 'templates/obsolete-two'))).toBe(
+                'obsolete-two',
+            );
+        });
+    }
+});
+
+Deno.test('physical bootstrap binary is reused; retired binaries and residual failures are reported', async () => {
+    await installation(async (root) => {
+        const platform = targetTriple(Deno.build.os, Deno.build.arch);
+        const contents = entries('2.10.0', platform);
+        const binary = contents[0];
+        if (!binary) {
+            throw new Error('Missing fixture binary');
+        }
+        await Deno.mkdir(join(root, 'libexec'));
+        const running = join(
+            root,
+            'libexec',
+            Deno.build.os === 'windows' ? 'cr-2.10.0.exe' : 'cr-2.10.0',
+        );
+        await Deno.writeFile(running, binary.data);
+        const mock = await fixture({ platform, entries: contents });
+        const command = new Upgrade({
+            fetcher: mock.fetcher,
+            runningExecutable: running,
+        });
+        await command.run({
+            context: { installRoot: root, currentWorkingDirectory: root },
+            configuration: { nonInteractive: true } as Configuration,
+            parsedArguments: command.parseArguments([]),
+            signal: new AbortController().signal,
+        });
+        expect(await launcherTarget(root, Deno.build.os === 'windows')).toBe(running);
+        const next = await commandFor(root, '1.0.0');
+        const remove = Deno.remove;
+        Deno.remove = (path, options) =>
+            String(path) === running
+                ? Promise.reject(new Error('file in use'))
+                : remove(path, options);
+        try {
+            await next.run();
+        } finally {
+            Deno.remove = remove;
+        }
+        expect(next.messages.join('\n')).toContain('Residual executable');
+        expect(await launcherTarget(root, Deno.build.os === 'windows')).toContain('cr-1.0.0');
+        await next.run();
+        await expect(Deno.stat(running)).rejects.toThrow();
+    });
+});
 
 // Native launcher behavior is exercised by upgrade/activation.test.ts on its host.
 // Windows forwarding and deferred cleanup fixtures run on all hosts; these tests
 // do not claim native Windows process execution when run on macOS or Linux.
 
-Deno.test(
-    'default adapters handle help, interactive removals, cancellation and stale cleanup residuals',
-    async () => {
-        const fetcher = globalThis.fetch;
-        const confirm = Log.confirm;
-        const info = Log.info;
-        const output = Log.output;
-        const warn = Log.warn;
-        const error = Log.error;
-        const nonInteractive = Log.nonInteractive;
-        const terminal = Deno.stdin.isTerminal;
-        try {
-            await installation(async (root) => {
-                const platform = targetTriple(Deno.build.os, Deno.build.arch);
-                const mock = await fixture({
-                    platform,
-                    entries: entries('2.10.0', platform),
-                });
-                globalThis.fetch = mock.fetcher;
-                const messages: string[] = [];
-                const warnings: string[] = [];
-                const errors: string[] = [];
-                Log.info = (message) => messages.push(String(message));
-                Log.debug = (message) => messages.push(String(message));
-                Log.output = (message) => messages.push(String(message));
-                Log.warn = (message) => warnings.push(String(message));
-                Log.error = (message) => errors.push(String(message));
-                Log.confirm = () => true;
-                Log.nonInteractive = false;
-                Deno.stdin.isTerminal = () => true;
-                const command = new Upgrade();
-                const run = (flags: string[]): Promise<void> =>
-                    command.run({
-                        context: { installRoot: root, currentWorkingDirectory: root },
-                        configuration: { nonInteractive: true } as Configuration,
-                        parsedArguments: command.parseArguments(flags),
-                        signal: new AbortController().signal,
-                    });
-                await run(['--help']);
-                expect(mock.calls).toEqual([]);
-                await run([]);
-                const obsolete = join(root, 'templates/obsolete');
-                await Deno.writeTextFile(obsolete, 'old');
-                const { fingerprint } = await import('../../src/install-manifest/capture.ts');
-                const manifest = await InstallManifest.load(join(root, DISTRIBUTION_MANIFEST));
-                if (!manifest) {
-                    throw new Error('Missing manifest');
-                }
-                manifest.files.push({
-                    path: 'templates/obsolete',
-                    ...(await fingerprint(obsolete)),
-                });
-                await InstallManifest.save(join(root, DISTRIBUTION_MANIFEST), manifest);
-                await Deno.writeTextFile(obsolete, 'edited');
-                await Deno.writeTextFile(join(root, 'templates/default.md'), 'edited');
-                const rename = Deno.rename;
-                Deno.rename = (source, destination) =>
-                    String(destination) === join(root, DISTRIBUTION_MANIFEST)
-                        ? Promise.reject(new Error('save failed'))
-                        : rename(source, destination);
-                try {
-                    await expect(run(['--force'])).rejects.toThrow();
-                    expect(messages.join('\n')).toContain(
-                        `Completed removals (1)\n"${obsolete}"\nManifest saved: no`,
-                    );
-                    expect(errors.join('\n')).toContain('Activation did not complete');
-                } finally {
-                    Deno.rename = rename;
-                }
-                const { Fs } = await import('@fs');
-                await Fs.cleanup();
-                // Removal succeeded even though manifest persistence failed; the next run reconciles it.
-                await expect(Deno.stat(obsolete)).rejects.toThrow();
-                await run(['--force']);
-                const stale = join(root, 'libexec/cr-stale');
-                await Deno.writeTextFile(stale, 'stale');
-                const currentManifest = await InstallManifest.load(
-                    join(root, DISTRIBUTION_MANIFEST),
-                );
-                if (!currentManifest) {
-                    throw new Error('Missing manifest');
-                }
-                currentManifest.files.push({
-                    path: 'libexec/cr-stale',
-                    ...(await fingerprint(stale)),
-                });
-                await InstallManifest.save(join(root, DISTRIBUTION_MANIFEST), currentManifest);
-                const remove = Deno.remove;
-                let staging: string | undefined;
-                Deno.remove = (path, options) => {
-                    if (String(path) === stale) {
-                        return Promise.reject(new Error('in use'));
-                    }
-                    if (String(path).includes('coderail-upgrade-') && options?.recursive) {
-                        staging = String(path);
-                        return Promise.reject(new Error('staging cleanup failed'));
-                    }
-                    return remove(path, options);
-                };
-                try {
-                    await expect(run([])).rejects.toThrow('staging cleanup failed');
-                    expect(warnings.join('\n')).toContain(
-                        `Residual executable ${stale}: Error: in use`,
-                    );
-                    expect(errors.join('\n')).toContain('Activation completed');
-                    expect(messages.join('\n')).toContain('Manifest saved: yes');
-                } finally {
-                    Deno.remove = remove;
-                    if (staging) {
-                        await remove(staging, { recursive: true });
-                    }
-                }
+Deno.test('default adapters handle help, interactive removals, cancellation and stale cleanup residuals', async () => {
+    const fetcher = globalThis.fetch;
+    const confirm = Log.confirm;
+    const info = Log.info;
+    const output = Log.output;
+    const warn = Log.warn;
+    const error = Log.error;
+    const nonInteractive = Log.nonInteractive;
+    const terminal = Deno.stdin.isTerminal;
+    try {
+        await installation(async (root) => {
+            const platform = targetTriple(Deno.build.os, Deno.build.arch);
+            const mock = await fixture({
+                platform,
+                entries: entries('2.10.0', platform),
             });
-        } finally {
-            globalThis.fetch = fetcher;
-            Log.confirm = confirm;
-            Log.info = info;
-            Log.output = output;
-            Log.warn = warn;
-            Log.error = error;
-            Log.nonInteractive = nonInteractive;
-            Deno.stdin.isTerminal = terminal;
-        }
-    },
-);
+            globalThis.fetch = mock.fetcher;
+            const messages: string[] = [];
+            const warnings: string[] = [];
+            const errors: string[] = [];
+            Log.info = (message) => messages.push(String(message));
+            Log.debug = (message) => messages.push(String(message));
+            Log.output = (message) => messages.push(String(message));
+            Log.warn = (message) => warnings.push(String(message));
+            Log.error = (message) => errors.push(String(message));
+            Log.confirm = () => true;
+            Log.nonInteractive = false;
+            Deno.stdin.isTerminal = () => true;
+            const command = new Upgrade();
+            const run = (flags: string[]): Promise<void> =>
+                command.run({
+                    context: { installRoot: root, currentWorkingDirectory: root },
+                    configuration: { nonInteractive: true } as Configuration,
+                    parsedArguments: command.parseArguments(flags),
+                    signal: new AbortController().signal,
+                });
+            await run(['--help']);
+            expect(mock.calls).toEqual([]);
+            await run([]);
+            const obsolete = join(root, 'templates/obsolete');
+            await Deno.writeTextFile(obsolete, 'old');
+            const { fingerprint } = await import('../../src/install-manifest/capture.ts');
+            const manifest = await InstallManifest.load(join(root, DISTRIBUTION_MANIFEST));
+            if (!manifest) {
+                throw new Error('Missing manifest');
+            }
+            manifest.files.push({
+                path: 'templates/obsolete',
+                ...(await fingerprint(obsolete)),
+            });
+            await InstallManifest.save(join(root, DISTRIBUTION_MANIFEST), manifest);
+            await Deno.writeTextFile(obsolete, 'edited');
+            await Deno.writeTextFile(join(root, 'templates/default.md'), 'edited');
+            const rename = Deno.rename;
+            Deno.rename = (source, destination) =>
+                String(destination) === join(root, DISTRIBUTION_MANIFEST)
+                    ? Promise.reject(new Error('save failed'))
+                    : rename(source, destination);
+            try {
+                await expect(run(['--force'])).rejects.toThrow();
+                expect(messages.join('\n')).toContain(
+                    `Completed removals (1)\n"${obsolete}"\nManifest saved: no`,
+                );
+                expect(errors.join('\n')).toContain('Activation did not complete');
+            } finally {
+                Deno.rename = rename;
+            }
+            const { Fs } = await import('@fs');
+            await Fs.cleanup();
+            // Removal succeeded even though manifest persistence failed; the next run reconciles it.
+            await expect(Deno.stat(obsolete)).rejects.toThrow();
+            await run(['--force']);
+            const stale = join(root, 'libexec/cr-stale');
+            await Deno.writeTextFile(stale, 'stale');
+            const currentManifest = await InstallManifest.load(join(root, DISTRIBUTION_MANIFEST));
+            if (!currentManifest) {
+                throw new Error('Missing manifest');
+            }
+            currentManifest.files.push({
+                path: 'libexec/cr-stale',
+                ...(await fingerprint(stale)),
+            });
+            await InstallManifest.save(join(root, DISTRIBUTION_MANIFEST), currentManifest);
+            const remove = Deno.remove;
+            let staging: string | undefined;
+            Deno.remove = (path, options) => {
+                if (String(path) === stale) {
+                    return Promise.reject(new Error('in use'));
+                }
+                if (String(path).includes('coderail-upgrade-') && options?.recursive) {
+                    staging = String(path);
+                    return Promise.reject(new Error('staging cleanup failed'));
+                }
+                return remove(path, options);
+            };
+            try {
+                await expect(run([])).rejects.toThrow('staging cleanup failed');
+                expect(warnings.join('\n')).toContain(
+                    `Residual executable ${stale}: Error: in use`,
+                );
+                expect(errors.join('\n')).toContain('Activation completed');
+                expect(messages.join('\n')).toContain('Manifest saved: yes');
+            } finally {
+                Deno.remove = remove;
+                if (staging) {
+                    await remove(staging, { recursive: true });
+                }
+            }
+        });
+    } finally {
+        globalThis.fetch = fetcher;
+        Log.confirm = confirm;
+        Log.info = info;
+        Log.output = output;
+        Log.warn = warn;
+        Log.error = error;
+        Log.nonInteractive = nonInteractive;
+        Deno.stdin.isTerminal = terminal;
+    }
+});
 
 Deno.test('optional resources do not bypass release asset preflight before mutation', async () => {
     for (const failure of ['missing', 'changing']) {
@@ -942,66 +907,63 @@ Deno.test('PATH setup follows activation and respects explicit noninteractive mo
     });
 });
 
-Deno.test(
-    'PATH consent is separate from overwrite flags and failed upgrades skip setup',
-    async () => {
-        await installation(async (root) => {
-            const platform = targetTriple(Deno.build.os, Deno.build.arch);
-            const mock = await fixture({
-                platform,
-                entries: entries('2.10.0', platform),
-            });
-            let calls = 0;
-            captureLog([]);
-            const command = new Upgrade({
-                fetcher: mock.fetcher,
-                pathSetup: async (options) => {
-                    calls++;
-                    expect(options.confirm).toBeDefined();
-                    const openSync = Deno.openSync;
-                    const devices: string[] = [];
-                    try {
-                        Deno.openSync = (path) => {
-                            devices.push(String(path));
-                            throw new Deno.errors.NotFound('No terminal in this test');
-                        };
-                        expect(await options.confirm?.()).toBe(false);
-                    } finally {
-                        Deno.openSync = openSync;
-                    }
-                    expect(devices).toEqual([Deno.build.os === 'windows' ? 'CON' : '/dev/tty']);
-                    expect(await launcherTarget(root, Deno.build.os === 'windows')).toContain(
-                        'cr-2.10.0',
-                    );
-                },
-            });
-            await command.run({
-                context: { installRoot: root, currentWorkingDirectory: root },
-                configuration: { nonInteractive: false } as Configuration,
-                parsedArguments: command.parseArguments(['--force']),
-                signal: new AbortController().signal,
-            });
-            expect(calls).toBe(1);
-            captureLog([]);
-            const failed = new Upgrade({
-                fetcher: () => Promise.resolve(new Response(null, { status: 404 })),
-                pathSetup: () => {
-                    calls++;
-                    return Promise.resolve();
-                },
-            });
-            await expect(
-                failed.run({
-                    context: { installRoot: root, currentWorkingDirectory: root },
-                    configuration: { nonInteractive: true } as Configuration,
-                    parsedArguments: failed.parseArguments([]),
-                    signal: new AbortController().signal,
-                }),
-            ).rejects.toThrow();
-            expect(calls).toBe(1);
+Deno.test('PATH consent is separate from overwrite flags and failed upgrades skip setup', async () => {
+    await installation(async (root) => {
+        const platform = targetTriple(Deno.build.os, Deno.build.arch);
+        const mock = await fixture({
+            platform,
+            entries: entries('2.10.0', platform),
         });
-    },
-);
+        let calls = 0;
+        captureLog([]);
+        const command = new Upgrade({
+            fetcher: mock.fetcher,
+            pathSetup: async (options) => {
+                calls++;
+                expect(options.confirm).toBeDefined();
+                const openSync = Deno.openSync;
+                const devices: string[] = [];
+                try {
+                    Deno.openSync = (path) => {
+                        devices.push(String(path));
+                        throw new Deno.errors.NotFound('No terminal in this test');
+                    };
+                    expect(await options.confirm?.()).toBe(false);
+                } finally {
+                    Deno.openSync = openSync;
+                }
+                expect(devices).toEqual([Deno.build.os === 'windows' ? 'CON' : '/dev/tty']);
+                expect(await launcherTarget(root, Deno.build.os === 'windows')).toContain(
+                    'cr-2.10.0',
+                );
+            },
+        });
+        await command.run({
+            context: { installRoot: root, currentWorkingDirectory: root },
+            configuration: { nonInteractive: false } as Configuration,
+            parsedArguments: command.parseArguments(['--force']),
+            signal: new AbortController().signal,
+        });
+        expect(calls).toBe(1);
+        captureLog([]);
+        const failed = new Upgrade({
+            fetcher: () => Promise.resolve(new Response(null, { status: 404 })),
+            pathSetup: () => {
+                calls++;
+                return Promise.resolve();
+            },
+        });
+        await expect(
+            failed.run({
+                context: { installRoot: root, currentWorkingDirectory: root },
+                configuration: { nonInteractive: true } as Configuration,
+                parsedArguments: failed.parseArguments([]),
+                signal: new AbortController().signal,
+            }),
+        ).rejects.toThrow();
+        expect(calls).toBe(1);
+    });
+});
 
 Deno.test('upgrade listing rejects incompatible options', () => {
     const command = new Upgrade();

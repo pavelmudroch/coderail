@@ -50,23 +50,20 @@ Deno.test('getIdeaFrontmatter rejects missing or invalid metadata', async () => 
     });
 });
 
-Deno.test(
-    'getIdeaFrontmatter reports malformed front matter with its filename and cause',
-    async () => {
-        await withIdea(async (filePath) => {
-            await Deno.writeTextFile(filePath, '---\ntitle: [broken\nstatus: ready\n---');
-            try {
-                await getIdeaFrontmatter(filePath);
-                throw new Error('Expected malformed front matter to reject');
-            } catch (error) {
-                expect(error).toBeInstanceOf(Error);
-                const failure = error as Error;
-                expect(failure.message).toBe(`Invalid idea front matter: ${filePath}`);
-                expect(failure.cause).toBeInstanceOf(SyntaxError);
-            }
-        });
-    },
-);
+Deno.test('getIdeaFrontmatter reports malformed front matter with its filename and cause', async () => {
+    await withIdea(async (filePath) => {
+        await Deno.writeTextFile(filePath, '---\ntitle: [broken\nstatus: ready\n---');
+        try {
+            await getIdeaFrontmatter(filePath);
+            throw new Error('Expected malformed front matter to reject');
+        } catch (error) {
+            expect(error).toBeInstanceOf(Error);
+            const failure = error as Error;
+            expect(failure.message).toBe(`Invalid idea front matter: ${filePath}`);
+            expect(failure.cause).toBeInstanceOf(SyntaxError);
+        }
+    });
+});
 
 Deno.test('getIdeaFrontmatter propagates filesystem errors', async () => {
     await withIdea(async (filePath) => {

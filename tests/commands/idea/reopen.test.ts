@@ -99,66 +99,57 @@ async function reopen(cwd: string, args: string[]): Promise<unknown[][]> {
     }
 }
 
-Deno.test(
-    'Idea reopen resolves references and preserves content, metadata, and other files',
-    async () => {
-        const cwd = await Deno.makeTempDir();
-        const parent = join(cwd, '.coderail', 'plans', 'parent');
-        const directory = join(parent, 'example');
-        const filePath = join(directory, 'IDEA.md');
-        try {
-            await Deno.mkdir(directory, { recursive: true });
-            const parentContent = '---\ntitle: Parent\nstatus: split\n---\nParent content\n';
-            await Deno.writeTextFile(join(parent, 'IDEA.md'), parentContent);
-            await Deno.writeTextFile(join(directory, 'SPEC.md'), 'Keep specification');
-            const references = [
-                directory,
-                '.coderail/plans/parent/example/IDEA.md',
-                'parent/example',
-                'example',
-                'Example idea',
-            ];
-            for (const [index, reference] of references.entries()) {
-                await Deno.writeTextFile(
-                    filePath,
-                    `---\ntitle: Example idea\nstatus: ${
-                        index === 0 ? 'open' : index === 1 ? 'archived' : 'ready'
-                    }\ncustom: keep\n---\n# Content\n\nKeep me\n`,
-                );
-                const output = await reopen(cwd, index === 0 ? [reference] : ['--json', reference]);
-                if (index === 0) {
-                    expect(output).toEqual([
-                        [
-                            ['└── Example idea 🞅 open [IDEA.md, SPEC.md]', `    ${directory}`].join(
-                                '\n',
-                            ),
-                        ],
-                    ]);
-                } else {
-                    expect(JSON.parse(output[0]?.[0] as string)).toEqual([
-                        {
-                            path: directory,
-                            id: 'parent/example',
-                            title: 'Example idea',
-                            status: 'open',
-                            parent: 'parent',
-                            files: ['IDEA.md', 'SPEC.md'],
-                        },
-                    ]);
-                }
-                expect(await Deno.readTextFile(filePath)).toBe(
-                    '---\ntitle: "Example idea"\nstatus: "open"\ncustom: "keep"\n---\n# Content\n\nKeep me\n',
-                );
-                expect(await Deno.readTextFile(join(directory, 'SPEC.md'))).toBe(
-                    'Keep specification',
-                );
-                expect(await Deno.readTextFile(join(parent, 'IDEA.md'))).toBe(parentContent);
+Deno.test('Idea reopen resolves references and preserves content, metadata, and other files', async () => {
+    const cwd = await Deno.makeTempDir();
+    const parent = join(cwd, '.coderail', 'plans', 'parent');
+    const directory = join(parent, 'example');
+    const filePath = join(directory, 'IDEA.md');
+    try {
+        await Deno.mkdir(directory, { recursive: true });
+        const parentContent = '---\ntitle: Parent\nstatus: split\n---\nParent content\n';
+        await Deno.writeTextFile(join(parent, 'IDEA.md'), parentContent);
+        await Deno.writeTextFile(join(directory, 'SPEC.md'), 'Keep specification');
+        const references = [
+            directory,
+            '.coderail/plans/parent/example/IDEA.md',
+            'parent/example',
+            'example',
+            'Example idea',
+        ];
+        for (const [index, reference] of references.entries()) {
+            await Deno.writeTextFile(
+                filePath,
+                `---\ntitle: Example idea\nstatus: ${
+                    index === 0 ? 'open' : index === 1 ? 'archived' : 'ready'
+                }\ncustom: keep\n---\n# Content\n\nKeep me\n`,
+            );
+            const output = await reopen(cwd, index === 0 ? [reference] : ['--json', reference]);
+            if (index === 0) {
+                expect(output).toEqual([
+                    [['└── Example idea 🞅 open [IDEA.md, SPEC.md]', `    ${directory}`].join('\n')],
+                ]);
+            } else {
+                expect(JSON.parse(output[0]?.[0] as string)).toEqual([
+                    {
+                        path: directory,
+                        id: 'parent/example',
+                        title: 'Example idea',
+                        status: 'open',
+                        parent: 'parent',
+                        files: ['IDEA.md', 'SPEC.md'],
+                    },
+                ]);
             }
-        } finally {
-            await Deno.remove(cwd, { recursive: true });
+            expect(await Deno.readTextFile(filePath)).toBe(
+                '---\ntitle: "Example idea"\nstatus: "open"\ncustom: "keep"\n---\n# Content\n\nKeep me\n',
+            );
+            expect(await Deno.readTextFile(join(directory, 'SPEC.md'))).toBe('Keep specification');
+            expect(await Deno.readTextFile(join(parent, 'IDEA.md'))).toBe(parentContent);
         }
-    },
-);
+    } finally {
+        await Deno.remove(cwd, { recursive: true });
+    }
+});
 
 Deno.test('Idea reopen rejects split and missing ideas without changing files', async () => {
     const cwd = await Deno.makeTempDir();

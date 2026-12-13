@@ -98,139 +98,131 @@ Deno.test('archive selection clears Git checkout overrides only across checkouts
     });
 });
 
-Deno.test(
-    'preview selects complete committed groups with legacy and recursive artifacts',
-    async () => {
-        await withProject(
-            {
-                ...ticket('0001', 'closed'),
-                ...ticket('0002', 'closed'),
-                ...ticket('0003', 'closed', 'dependencies: ["0002"]\n'),
-                ...idea('legacy', 'archived', '[Related plan](../linked/notes/a.md)\n'),
-                '.coderail/plans/legacy/files/nested/manual.txt': 'kept intact',
-                ...idea('linked', 'archived'),
-                '.coderail/plans/linked/notes/a.md':
-                    '[Ticket](../../../tickets/closed/0003-ticket-0003.md#details)\n' +
-                    '[Outside](../../../../missing.md)\n' +
-                    '[External](https://example.test/.coderail/tickets/open/0001-ticket-0001.md)\n' +
-                    'Prose: ../../../tickets/open/0003-ticket-0003.md\n',
-                'README.md': '[Out of scope](.coderail/tickets/closed/0001-ticket-0001.md)\n',
-            },
-            async (root) => {
-                await write(root, 'README.md', 'Unrelated working edit');
-                await write(root, 'notes.txt', 'Unrelated staged edit');
-                await git(root, 'add', 'notes.txt');
-                await assertReadOnly(root, async () => {
-                    const result = await selectArchive(root, signal);
-                    expect(result.sourceCommit).toBe(await git(root, 'rev-parse', 'HEAD'));
-                    expect(result.deferred).toEqual([]);
-                    expect(result.eligible).toEqual([
-                        {
-                            plans: ['.coderail/plans/legacy', '.coderail/plans/linked'],
-                            tickets: [
-                                '.coderail/tickets/closed/0002-ticket-0002.md',
-                                '.coderail/tickets/closed/0003-ticket-0003.md',
-                            ],
-                            paths: [
-                                '.coderail/plans/legacy/IDEA.md',
-                                '.coderail/plans/legacy/files/nested/manual.txt',
-                                '.coderail/plans/linked/IDEA.md',
-                                '.coderail/plans/linked/notes/a.md',
-                                '.coderail/tickets/closed/0002-ticket-0002.md',
-                                '.coderail/tickets/closed/0003-ticket-0003.md',
-                            ],
-                        },
-                        {
-                            plans: [],
-                            tickets: ['.coderail/tickets/closed/0001-ticket-0001.md'],
-                            paths: ['.coderail/tickets/closed/0001-ticket-0001.md'],
-                        },
-                    ]);
-                });
-            },
-        );
-    },
-);
-
-Deno.test(
-    'preview explains split descendants, open tickets, duplicate chains, and retained documents',
-    async () => {
-        await withProject(
-            {
-                ...idea('split', 'split'),
-                ...idea('split/finished', 'archived', '[Another](../../finished/IDEA.md)\n'),
-                ...idea('split/ongoing', 'split'),
-                ...idea('split/ongoing/child', 'open'),
-                ...idea('finished', 'archived'),
-                ...idea(
-                    'has-ticket',
-                    'archived',
-                    '[Active](../../tickets/active/0005-ticket-0005.md)\n',
-                ),
-                ...idea('linked', 'archived'),
-                '.coderail/plans/linked/docs/one.md': 'Artifact document.',
-                '.coderail/HANDBOOK.md': '[Retained reference](plans/linked/docs/one.md)',
-                ...ticket('0001', 'open', 'dependencies: ["0002"]\n'),
-                ...ticket('0002', 'closed', 'reason: "duplicate"\nduplicate-of: "0003"\n'),
-                ...ticket('0003', 'closed', 'reason: "duplicate"\nduplicate-of: "0004"\n'),
-                ...ticket('0004', 'closed'),
-                ...ticket('0005', 'active'),
-                ...ticket('0006', 'closed', 'dependencies: ["0005"]\n'),
-            },
-            async (root) => {
-                const { eligible, deferred } = await selectArchive(root, signal);
-                expect(eligible).toEqual([]);
-                expect(deferred).toHaveLength(5);
-                expect(
-                    deferred.map(({ plans, tickets, reasons }) => ({ plans, tickets, reasons })),
-                ).toEqual([
+Deno.test('preview selects complete committed groups with legacy and recursive artifacts', async () => {
+    await withProject(
+        {
+            ...ticket('0001', 'closed'),
+            ...ticket('0002', 'closed'),
+            ...ticket('0003', 'closed', 'dependencies: ["0002"]\n'),
+            ...idea('legacy', 'archived', '[Related plan](../linked/notes/a.md)\n'),
+            '.coderail/plans/legacy/files/nested/manual.txt': 'kept intact',
+            ...idea('linked', 'archived'),
+            '.coderail/plans/linked/notes/a.md':
+                '[Ticket](../../../tickets/closed/0003-ticket-0003.md#details)\n' +
+                '[Outside](../../../../missing.md)\n' +
+                '[External](https://example.test/.coderail/tickets/open/0001-ticket-0001.md)\n' +
+                'Prose: ../../../tickets/open/0003-ticket-0003.md\n',
+            'README.md': '[Out of scope](.coderail/tickets/closed/0001-ticket-0001.md)\n',
+        },
+        async (root) => {
+            await write(root, 'README.md', 'Unrelated working edit');
+            await write(root, 'notes.txt', 'Unrelated staged edit');
+            await git(root, 'add', 'notes.txt');
+            await assertReadOnly(root, async () => {
+                const result = await selectArchive(root, signal);
+                expect(result.sourceCommit).toBe(await git(root, 'rev-parse', 'HEAD'));
+                expect(result.deferred).toEqual([]);
+                expect(result.eligible).toEqual([
                     {
-                        plans: [
-                            '.coderail/plans/finished',
-                            '.coderail/plans/split',
-                            '.coderail/plans/split/finished',
-                            '.coderail/plans/split/ongoing',
-                        ],
-                        tickets: [],
-                        reasons: [
-                            'Child plan must stay: .coderail/plans/split/ongoing/child (open).',
-                        ],
-                    },
-                    {
-                        plans: ['.coderail/plans/has-ticket'],
-                        tickets: [],
-                        reasons: [
-                            'Linked ticket must stay: .coderail/tickets/active/0005-ticket-0005.md (active).',
-                        ],
-                    },
-                    {
-                        plans: ['.coderail/plans/linked'],
-                        tickets: [],
-                        reasons: ['Referenced by retained Markdown: .coderail/HANDBOOK.md.'],
-                    },
-                    {
-                        plans: [],
+                        plans: ['.coderail/plans/legacy', '.coderail/plans/linked'],
                         tickets: [
                             '.coderail/tickets/closed/0002-ticket-0002.md',
                             '.coderail/tickets/closed/0003-ticket-0003.md',
-                            '.coderail/tickets/closed/0004-ticket-0004.md',
                         ],
-                        reasons: [
-                            'Ticket must stay: .coderail/tickets/open/0001-ticket-0001.md (open dependency).',
+                        paths: [
+                            '.coderail/plans/legacy/IDEA.md',
+                            '.coderail/plans/legacy/files/nested/manual.txt',
+                            '.coderail/plans/linked/IDEA.md',
+                            '.coderail/plans/linked/notes/a.md',
+                            '.coderail/tickets/closed/0002-ticket-0002.md',
+                            '.coderail/tickets/closed/0003-ticket-0003.md',
                         ],
                     },
                     {
                         plans: [],
-                        tickets: ['.coderail/tickets/closed/0006-ticket-0006.md'],
-                        reasons: [
-                            'Ticket must stay: .coderail/tickets/active/0005-ticket-0005.md (active dependency).',
-                        ],
+                        tickets: ['.coderail/tickets/closed/0001-ticket-0001.md'],
+                        paths: ['.coderail/tickets/closed/0001-ticket-0001.md'],
                     },
                 ]);
-            },
-        );
-    },
-);
+            });
+        },
+    );
+});
+
+Deno.test('preview explains split descendants, open tickets, duplicate chains, and retained documents', async () => {
+    await withProject(
+        {
+            ...idea('split', 'split'),
+            ...idea('split/finished', 'archived', '[Another](../../finished/IDEA.md)\n'),
+            ...idea('split/ongoing', 'split'),
+            ...idea('split/ongoing/child', 'open'),
+            ...idea('finished', 'archived'),
+            ...idea(
+                'has-ticket',
+                'archived',
+                '[Active](../../tickets/active/0005-ticket-0005.md)\n',
+            ),
+            ...idea('linked', 'archived'),
+            '.coderail/plans/linked/docs/one.md': 'Artifact document.',
+            '.coderail/HANDBOOK.md': '[Retained reference](plans/linked/docs/one.md)',
+            ...ticket('0001', 'open', 'dependencies: ["0002"]\n'),
+            ...ticket('0002', 'closed', 'reason: "duplicate"\nduplicate-of: "0003"\n'),
+            ...ticket('0003', 'closed', 'reason: "duplicate"\nduplicate-of: "0004"\n'),
+            ...ticket('0004', 'closed'),
+            ...ticket('0005', 'active'),
+            ...ticket('0006', 'closed', 'dependencies: ["0005"]\n'),
+        },
+        async (root) => {
+            const { eligible, deferred } = await selectArchive(root, signal);
+            expect(eligible).toEqual([]);
+            expect(deferred).toHaveLength(5);
+            expect(
+                deferred.map(({ plans, tickets, reasons }) => ({ plans, tickets, reasons })),
+            ).toEqual([
+                {
+                    plans: [
+                        '.coderail/plans/finished',
+                        '.coderail/plans/split',
+                        '.coderail/plans/split/finished',
+                        '.coderail/plans/split/ongoing',
+                    ],
+                    tickets: [],
+                    reasons: ['Child plan must stay: .coderail/plans/split/ongoing/child (open).'],
+                },
+                {
+                    plans: ['.coderail/plans/has-ticket'],
+                    tickets: [],
+                    reasons: [
+                        'Linked ticket must stay: .coderail/tickets/active/0005-ticket-0005.md (active).',
+                    ],
+                },
+                {
+                    plans: ['.coderail/plans/linked'],
+                    tickets: [],
+                    reasons: ['Referenced by retained Markdown: .coderail/HANDBOOK.md.'],
+                },
+                {
+                    plans: [],
+                    tickets: [
+                        '.coderail/tickets/closed/0002-ticket-0002.md',
+                        '.coderail/tickets/closed/0003-ticket-0003.md',
+                        '.coderail/tickets/closed/0004-ticket-0004.md',
+                    ],
+                    reasons: [
+                        'Ticket must stay: .coderail/tickets/open/0001-ticket-0001.md (open dependency).',
+                    ],
+                },
+                {
+                    plans: [],
+                    tickets: ['.coderail/tickets/closed/0006-ticket-0006.md'],
+                    reasons: [
+                        'Ticket must stay: .coderail/tickets/active/0005-ticket-0005.md (active dependency).',
+                    ],
+                },
+            ]);
+        },
+    );
+});
 
 Deno.test('preview ignores ordinary documentation under tickets as destinations', async () => {
     await withProject(
@@ -351,26 +343,23 @@ for (const [label, link] of [
     ['file artifact with an encoded trailing slash', '../reference/data.txt%2F?raw=1'],
     ['file artifact followed by a directory dot', '../reference/data.txt/.'],
 ]) {
-    Deno.test(
-        `preview rejects stale ${label} without changing files, the index, or refs`,
-        async () => {
-            await withProject(
-                {
-                    ...ticket('0001', 'closed'),
-                    ...idea('reference', 'open'),
-                    '.coderail/plans/reference/data.txt': 'A regular artifact.',
-                    ...idea('subject', 'archived', `[Stale reference](${link})\n`),
-                },
-                async (root) => {
-                    await assertReadOnly(root, async () => {
-                        await expect(selectArchive(root, signal)).rejects.toThrow(
-                            `Stale archive link in ".coderail/plans/subject/IDEA.md": "${link}"`,
-                        );
-                    });
-                },
-            );
-        },
-    );
+    Deno.test(`preview rejects stale ${label} without changing files, the index, or refs`, async () => {
+        await withProject(
+            {
+                ...ticket('0001', 'closed'),
+                ...idea('reference', 'open'),
+                '.coderail/plans/reference/data.txt': 'A regular artifact.',
+                ...idea('subject', 'archived', `[Stale reference](${link})\n`),
+            },
+            async (root) => {
+                await assertReadOnly(root, async () => {
+                    await expect(selectArchive(root, signal)).rejects.toThrow(
+                        `Stale archive link in ".coderail/plans/subject/IDEA.md": "${link}"`,
+                    );
+                });
+            },
+        );
+    });
 }
 
 const artifact = '.coderail/plans/legacy/nested/data.txt';
@@ -408,41 +397,38 @@ for (const [label, change, message] of [
     });
 }
 
-Deno.test(
-    'preview tolerates edits on deferred records while validating retained links',
-    async () => {
-        await withProject(
-            {
-                ...idea('retained', 'ready'),
-                ...ticket('0001', 'closed'),
-                ...ticket('0002', 'closed'),
-            },
-            async (root) => {
-                for (const [path, content] of Object.entries(
-                    idea(
-                        'retained',
-                        'ready',
-                        '[Still referenced](../../tickets/closed/0001-ticket-0001.md)\n',
-                    ),
-                )) {
-                    await write(root, path, content);
-                }
-                await Deno.writeTextFile(
-                    join(root, '.coderail/tickets/closed/0001-ticket-0001.md'),
-                    'More detail\n',
-                    { append: true },
-                );
-                const actual = await selectArchive(root, signal);
-                expect(actual.eligible[0]?.tickets).toEqual([
-                    '.coderail/tickets/closed/0002-ticket-0002.md',
-                ]);
-                expect(actual.deferred[0]?.reasons).toEqual([
-                    'Referenced by retained Markdown: .coderail/plans/retained/IDEA.md.',
-                ]);
-            },
-        );
-    },
-);
+Deno.test('preview tolerates edits on deferred records while validating retained links', async () => {
+    await withProject(
+        {
+            ...idea('retained', 'ready'),
+            ...ticket('0001', 'closed'),
+            ...ticket('0002', 'closed'),
+        },
+        async (root) => {
+            for (const [path, content] of Object.entries(
+                idea(
+                    'retained',
+                    'ready',
+                    '[Still referenced](../../tickets/closed/0001-ticket-0001.md)\n',
+                ),
+            )) {
+                await write(root, path, content);
+            }
+            await Deno.writeTextFile(
+                join(root, '.coderail/tickets/closed/0001-ticket-0001.md'),
+                'More detail\n',
+                { append: true },
+            );
+            const actual = await selectArchive(root, signal);
+            expect(actual.eligible[0]?.tickets).toEqual([
+                '.coderail/tickets/closed/0002-ticket-0002.md',
+            ]);
+            expect(actual.deferred[0]?.reasons).toEqual([
+                'Referenced by retained Markdown: .coderail/plans/retained/IDEA.md.',
+            ]);
+        },
+    );
+});
 
 Deno.test('preview diagnoses an unborn HEAD and invalid Coderail layout', async () => {
     const root = await Deno.makeTempDir();
@@ -473,141 +459,124 @@ Deno.test('preview reports unknown referenced tickets and invalid ticket metadat
     );
 });
 
-Deno.test(
-    'preview detects deleted plans and tickets but allows a ticket reopened by ID',
-    async () => {
-        await withProject(
-            {
-                ...ticket('0001', 'closed'),
-                ...idea('legacy', 'archived'),
-                ...idea('unrelated', 'open'),
-                '.coderail/plans/unrecognized/IDEA.md':
-                    '---\ntitle: "Unknown"\nstatus: "unused"\n---\n',
-            },
-            async (root) => {
-                const closed = '.coderail/tickets/closed/0001-ticket-0001.md';
-                await Deno.remove(join(root, '.coderail/plans/unrecognized/IDEA.md'));
-                await Deno.remove(join(root, closed));
-                await expect(selectArchive(root, signal)).rejects.toThrow(
-                    'Archive source ticket is missing',
-                );
-                for (const [path, text] of Object.entries(ticket('0001', 'open'))) {
-                    await write(root, path, text);
-                }
-                await Deno.remove(join(root, '.coderail/plans/unrelated/IDEA.md'));
-                expect((await selectArchive(root, signal)).eligible).toHaveLength(1);
-                await Deno.remove(join(root, '.coderail/plans/legacy/IDEA.md'));
-                await expect(selectArchive(root, signal)).rejects.toThrow(
-                    'Archive source plan is missing',
-                );
-            },
-        );
-    },
-);
+Deno.test('preview detects deleted plans and tickets but allows a ticket reopened by ID', async () => {
+    await withProject(
+        {
+            ...ticket('0001', 'closed'),
+            ...idea('legacy', 'archived'),
+            ...idea('unrelated', 'open'),
+            '.coderail/plans/unrecognized/IDEA.md':
+                '---\ntitle: "Unknown"\nstatus: "unused"\n---\n',
+        },
+        async (root) => {
+            const closed = '.coderail/tickets/closed/0001-ticket-0001.md';
+            await Deno.remove(join(root, '.coderail/plans/unrecognized/IDEA.md'));
+            await Deno.remove(join(root, closed));
+            await expect(selectArchive(root, signal)).rejects.toThrow(
+                'Archive source ticket is missing',
+            );
+            for (const [path, text] of Object.entries(ticket('0001', 'open'))) {
+                await write(root, path, text);
+            }
+            await Deno.remove(join(root, '.coderail/plans/unrelated/IDEA.md'));
+            expect((await selectArchive(root, signal)).eligible).toHaveLength(1);
+            await Deno.remove(join(root, '.coderail/plans/legacy/IDEA.md'));
+            await expect(selectArchive(root, signal)).rejects.toThrow(
+                'Archive source plan is missing',
+            );
+        },
+    );
+});
 
-Deno.test(
-    'preview reports invalid UTF-8 and exact invalid plan paths as scan failures',
-    async () => {
-        await withProject(
-            {
-                ...idea('legacy', 'archived'),
-                '.coderail/plans/legacy/file.txt': 'Not a directory',
-                '.coderail/plans/references.md': '',
-            },
-            async (root) => {
-                const reference = '.coderail/plans/references.md';
-                await Deno.writeFile(join(root, reference), Uint8Array.of(0xff));
-                await expect(selectArchive(root, signal)).rejects.toThrow(
-                    'Cannot inspect plan links',
-                );
-                await write(root, reference, '[Broken](legacy/file.txt/no.md)\n');
+Deno.test('preview reports invalid UTF-8 and exact invalid plan paths as scan failures', async () => {
+    await withProject(
+        {
+            ...idea('legacy', 'archived'),
+            '.coderail/plans/legacy/file.txt': 'Not a directory',
+            '.coderail/plans/references.md': '',
+        },
+        async (root) => {
+            const reference = '.coderail/plans/references.md';
+            await Deno.writeFile(join(root, reference), Uint8Array.of(0xff));
+            await expect(selectArchive(root, signal)).rejects.toThrow('Cannot inspect plan links');
+            await write(root, reference, '[Broken](legacy/file.txt/no.md)\n');
+            await expect(selectArchive(root, signal)).rejects.toThrow('Stale archive link');
+
+            await Deno.symlink('legacy/file.txt', join(root, '.coderail/plans/alias.txt'));
+            await write(root, reference, '[Symlink](alias.txt)\n');
+            await expect(selectArchive(root, signal)).rejects.toThrow('Stale archive link');
+            await write(root, reference, '[Directory](legacy/)\n');
+            const { deferred, eligible } = await selectArchive(root, signal);
+            expect(eligible).toEqual([]);
+            expect(deferred[0]?.reasons).toEqual([
+                'Referenced by retained Markdown: .coderail/plans/references.md.',
+            ]);
+        },
+    );
+});
+
+Deno.test('preview validates executable bits, rejects symlinks, and surfaces file access failures', async () => {
+    await withProject(
+        {
+            ...idea('legacy', 'archived'),
+            [artifact]: 'original',
+            '.coderail/plans/guide.md': '[Check](legacy/nested/data.txt)',
+        },
+        async (root) => {
+            const candidate = join(root, artifact);
+            const guide = join(root, '.coderail/plans/guide.md');
+            await Deno.writeTextFile(guide, 'No retained links.');
+
+            const lstat = Deno.lstat;
+            const realPath = Deno.realPath;
+            try {
+                Deno.lstat = (path) =>
+                    String(path) === candidate
+                        ? Promise.reject(new Deno.errors.PermissionDenied('Unreadable artifact'))
+                        : lstat(path);
+                await expect(selectArchive(root, signal)).rejects.toThrow('Unreadable artifact');
+                await Deno.writeTextFile(guide, '[Check](legacy/nested/data.txt)');
+                await expect(selectArchive(root, signal)).rejects.toThrow('Unreadable artifact');
+                Deno.lstat = lstat;
+                Deno.realPath = (path) =>
+                    String(path) === candidate
+                        ? Promise.resolve(candidate + '-alternate')
+                        : realPath(path);
                 await expect(selectArchive(root, signal)).rejects.toThrow('Stale archive link');
-
-                await Deno.symlink('legacy/file.txt', join(root, '.coderail/plans/alias.txt'));
-                await write(root, reference, '[Symlink](alias.txt)\n');
-                await expect(selectArchive(root, signal)).rejects.toThrow('Stale archive link');
-                await write(root, reference, '[Directory](legacy/)\n');
-                const { deferred, eligible } = await selectArchive(root, signal);
-                expect(eligible).toEqual([]);
-                expect(deferred[0]?.reasons).toEqual([
-                    'Referenced by retained Markdown: .coderail/plans/references.md.',
-                ]);
-            },
-        );
-    },
-);
-
-Deno.test(
-    'preview validates executable bits, rejects symlinks, and surfaces file access failures',
-    async () => {
-        await withProject(
-            {
-                ...idea('legacy', 'archived'),
-                [artifact]: 'original',
-                '.coderail/plans/guide.md': '[Check](legacy/nested/data.txt)',
-            },
-            async (root) => {
-                const candidate = join(root, artifact);
-                const guide = join(root, '.coderail/plans/guide.md');
                 await Deno.writeTextFile(guide, 'No retained links.');
-
-                const lstat = Deno.lstat;
-                const realPath = Deno.realPath;
-                try {
-                    Deno.lstat = (path) =>
-                        String(path) === candidate
-                            ? Promise.reject(
-                                  new Deno.errors.PermissionDenied('Unreadable artifact'),
-                              )
-                            : lstat(path);
-                    await expect(selectArchive(root, signal)).rejects.toThrow(
-                        'Unreadable artifact',
-                    );
-                    await Deno.writeTextFile(guide, '[Check](legacy/nested/data.txt)');
-                    await expect(selectArchive(root, signal)).rejects.toThrow(
-                        'Unreadable artifact',
-                    );
-                    Deno.lstat = lstat;
-                    Deno.realPath = (path) =>
-                        String(path) === candidate
-                            ? Promise.resolve(candidate + '-alternate')
-                            : realPath(path);
-                    await expect(selectArchive(root, signal)).rejects.toThrow('Stale archive link');
-                    await Deno.writeTextFile(guide, 'No retained links.');
-                    await expect(selectArchive(root, signal)).rejects.toThrow(
-                        'Archive source is not a regular file',
-                    );
-                } finally {
-                    Deno.lstat = lstat;
-                    Deno.realPath = realPath;
-                }
-
-                await Deno.chmod(candidate, 0o755);
                 await expect(selectArchive(root, signal)).rejects.toThrow(
-                    'differs in the working tree',
+                    'Archive source is not a regular file',
                 );
+            } finally {
+                Deno.lstat = lstat;
+                Deno.realPath = realPath;
+            }
+
+            await Deno.chmod(candidate, 0o755);
+            await expect(selectArchive(root, signal)).rejects.toThrow(
+                'differs in the working tree',
+            );
+            await git(root, 'add', artifact);
+            await expect(selectArchive(root, signal)).rejects.toThrow('differs in the index');
+            await git(root, 'commit', '--no-gpg-sign', '-qm', 'Executable artifact');
+            expect((await selectArchive(root, signal)).eligible).toHaveLength(1);
+            if (Deno.build.os !== 'windows') {
+                await Deno.remove(candidate);
+                await Deno.symlink('../IDEA.md', candidate);
                 await git(root, 'add', artifact);
-                await expect(selectArchive(root, signal)).rejects.toThrow('differs in the index');
-                await git(root, 'commit', '--no-gpg-sign', '-qm', 'Executable artifact');
-                expect((await selectArchive(root, signal)).eligible).toHaveLength(1);
-                if (Deno.build.os !== 'windows') {
-                    await Deno.remove(candidate);
-                    await Deno.symlink('../IDEA.md', candidate);
-                    await git(root, 'add', artifact);
-                    await git(root, 'commit', '--no-gpg-sign', '-qm', 'Symlink artifact');
-                    await expect(selectArchive(root, signal)).rejects.toThrow(
-                        'Archive source is not a regular file',
-                    );
-                    await Deno.remove(candidate);
-                    await Deno.writeTextFile(candidate, 'Now a regular file');
-                    await expect(selectArchive(root, signal)).rejects.toThrow(
-                        'Archive source is not a regular file',
-                    );
-                }
-            },
-        );
-    },
-);
+                await git(root, 'commit', '--no-gpg-sign', '-qm', 'Symlink artifact');
+                await expect(selectArchive(root, signal)).rejects.toThrow(
+                    'Archive source is not a regular file',
+                );
+                await Deno.remove(candidate);
+                await Deno.writeTextFile(candidate, 'Now a regular file');
+                await expect(selectArchive(root, signal)).rejects.toThrow(
+                    'Archive source is not a regular file',
+                );
+            }
+        },
+    );
+});
 
 Deno.test('preview handles a path with unavailable mode and an index conflict', async () => {
     await withProject(

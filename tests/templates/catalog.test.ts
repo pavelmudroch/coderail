@@ -4,35 +4,32 @@ import { join } from '@std/path';
 import { Templates } from '../../src/templates.ts';
 
 const signal = new AbortController().signal;
-Deno.test(
-    'catalog scaffolds, sorts, inspects, escapes metadata and removes templates',
-    async () => {
-        const root = await Deno.makeTempDir();
-        try {
-            expect(await Templates.list(root, signal)).toEqual([]);
-            const description = 'Quotes " and \\ slash\nnew line';
-            const z = await Templates.create(root, 'z', description, signal);
-            const a = await Templates.create(root, 'a', '', signal);
-            expect(z).toEqual({ name: 'z', description, path: join(root, 'templates', 'z') });
-            expect(await Templates.get(root, 'z', signal)).toEqual(z);
-            expect(await Templates.list(root, signal)).toEqual([a, z]);
-            expect(
-                await Array.fromAsync(Deno.readDir(a.path)).then((entries) =>
-                    entries.map((e) => e.name).sort(),
-                ),
-            ).toEqual(['assets', 'config', 'template']);
-            expect(await Deno.readTextFile(join(a.path, 'config'))).toBe('');
-            await expect(Templates.create(root, 'z', 'replace', signal)).rejects.toThrow();
-            expect(await Templates.get(root, 'z', signal)).toEqual(z);
-            await Deno.writeTextFile(join(a.path, 'template'), '');
-            expect((await Templates.get(root, 'a', signal)).description).toBe('');
-            expect(await Templates.delete(root, 'z', signal)).toEqual(z);
-            await expect(Templates.get(root, 'z', signal)).rejects.toThrow();
-        } finally {
-            await Deno.remove(root, { recursive: true });
-        }
-    },
-);
+Deno.test('catalog scaffolds, sorts, inspects, escapes metadata and removes templates', async () => {
+    const root = await Deno.makeTempDir();
+    try {
+        expect(await Templates.list(root, signal)).toEqual([]);
+        const description = 'Quotes " and \\ slash\nnew line';
+        const z = await Templates.create(root, 'z', description, signal);
+        const a = await Templates.create(root, 'a', '', signal);
+        expect(z).toEqual({ name: 'z', description, path: join(root, 'templates', 'z') });
+        expect(await Templates.get(root, 'z', signal)).toEqual(z);
+        expect(await Templates.list(root, signal)).toEqual([a, z]);
+        expect(
+            await Array.fromAsync(Deno.readDir(a.path)).then((entries) =>
+                entries.map((e) => e.name).sort(),
+            ),
+        ).toEqual(['assets', 'config', 'template']);
+        expect(await Deno.readTextFile(join(a.path, 'config'))).toBe('');
+        await expect(Templates.create(root, 'z', 'replace', signal)).rejects.toThrow();
+        expect(await Templates.get(root, 'z', signal)).toEqual(z);
+        await Deno.writeTextFile(join(a.path, 'template'), '');
+        expect((await Templates.get(root, 'a', signal)).description).toBe('');
+        expect(await Templates.delete(root, 'z', signal)).toEqual(z);
+        await expect(Templates.get(root, 'z', signal)).rejects.toThrow();
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
 Deno.test('catalog rejects invalid names, layouts, metadata and cancellation', async () => {
     const root = await Deno.makeTempDir();
     try {

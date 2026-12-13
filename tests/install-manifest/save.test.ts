@@ -112,43 +112,38 @@ Deno.test('InstallManifest.save validates runtime inputs before writing', async 
     }
 });
 
-Deno.test(
-    'InstallManifest.save preserves lock failures and cleans up failed staged writes',
-    async () => {
-        const root = await Deno.makeTempDir();
-        const path = join(root, 'manifest.json');
-        const lock = join(root, '.~manifest.json.lock');
-        const manifest: Manifest = { version: 1, files: [] };
-        try {
-            await expect(
-                InstallManifest.save(join(root, 'missing', 'manifest.json'), manifest),
-            ).rejects.toBeInstanceOf(Deno.errors.NotFound);
-            await expect(Deno.stat(join(root, 'missing'))).rejects.toBeInstanceOf(
-                Deno.errors.NotFound,
-            );
-            await Deno.writeTextFile(path, 'original');
-            await Deno.writeTextFile(lock, 'other writer');
-            await expect(InstallManifest.save(path, manifest)).rejects.toBeInstanceOf(
-                Deno.errors.AlreadyExists,
-            );
-            await Fs.cleanup();
-            expect(await Deno.readTextFile(path)).toBe('original');
-            expect(await Deno.readTextFile(lock)).toBe('other writer');
-            await Deno.remove(lock);
-            await Deno.remove(path);
-            await Deno.mkdir(path);
-            await expect(InstallManifest.save(path, manifest)).rejects.toBeInstanceOf(Error);
-            expect((await Deno.stat(path)).isDirectory).toBe(true);
-            expect(JSON.parse(await Deno.readTextFile(lock))).toEqual(manifest);
-            expect(tempContext.registeredResourcePaths).toContain(lock);
-            await Fs.cleanup();
-            await expect(Deno.stat(lock)).rejects.toBeInstanceOf(Deno.errors.NotFound);
-        } finally {
-            await Fs.cleanup();
-            await Deno.remove(root, { recursive: true });
-        }
-    },
-);
+Deno.test('InstallManifest.save preserves lock failures and cleans up failed staged writes', async () => {
+    const root = await Deno.makeTempDir();
+    const path = join(root, 'manifest.json');
+    const lock = join(root, '.~manifest.json.lock');
+    const manifest: Manifest = { version: 1, files: [] };
+    try {
+        await expect(
+            InstallManifest.save(join(root, 'missing', 'manifest.json'), manifest),
+        ).rejects.toBeInstanceOf(Deno.errors.NotFound);
+        await expect(Deno.stat(join(root, 'missing'))).rejects.toBeInstanceOf(Deno.errors.NotFound);
+        await Deno.writeTextFile(path, 'original');
+        await Deno.writeTextFile(lock, 'other writer');
+        await expect(InstallManifest.save(path, manifest)).rejects.toBeInstanceOf(
+            Deno.errors.AlreadyExists,
+        );
+        await Fs.cleanup();
+        expect(await Deno.readTextFile(path)).toBe('original');
+        expect(await Deno.readTextFile(lock)).toBe('other writer');
+        await Deno.remove(lock);
+        await Deno.remove(path);
+        await Deno.mkdir(path);
+        await expect(InstallManifest.save(path, manifest)).rejects.toBeInstanceOf(Error);
+        expect((await Deno.stat(path)).isDirectory).toBe(true);
+        expect(JSON.parse(await Deno.readTextFile(lock))).toEqual(manifest);
+        expect(tempContext.registeredResourcePaths).toContain(lock);
+        await Fs.cleanup();
+        await expect(Deno.stat(lock)).rejects.toBeInstanceOf(Deno.errors.NotFound);
+    } finally {
+        await Fs.cleanup();
+        await Deno.remove(root, { recursive: true });
+    }
+});
 
 Deno.test('InstallManifest.save propagates underlying write failures', async () => {
     const originalWrite = Fs.write;

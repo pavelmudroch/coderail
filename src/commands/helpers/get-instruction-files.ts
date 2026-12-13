@@ -26,10 +26,12 @@ export async function getInstructionFiles(installRoot: string): Promise<Instruct
         Promise.all(
             skillEntries
                 .filter((entry) => entry.isDirectory)
-                .map(async (entry): Promise<Skill> => ({
-                    name: entry.name,
-                    files: await readFiles(join(skillsRoot, entry.name)),
-                })),
+                .map(
+                    async (entry): Promise<Skill> => ({
+                        name: entry.name,
+                        files: await readFiles(join(skillsRoot, entry.name)),
+                    }),
+                ),
         ),
         readFiles(join(root, 'agents'), '', true),
         optional(() => readFile(root, 'AGENTS.md'), null),

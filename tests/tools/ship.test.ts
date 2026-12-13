@@ -39,43 +39,37 @@ Deno.test('ship prepares semver bumps, resets components, and rejects invalid ve
     expect(() => prepareRelease('missing declaration', initial, 'patch', date)).toThrow('version');
 });
 
-Deno.test(
-    'ship preserves entries and history with UTC dates and first/subsequent release links',
-    () => {
-        const first = prepareRelease(versionSource, initial, 'patch', date);
-        expect(first.changelog).toBe(
-            `# Changelog\n\n## [Unreleased]\n\n## [0.1.1] - 2026-11-05\n\n${entries}\n` +
-                `[Unreleased]: ${base}/compare/v0.1.1...HEAD\n` +
-                `[0.1.1]: ${base}/releases/tag/v0.1.1\n`,
-        );
-        const historical = first.changelog.replace(
-            '## [Unreleased]\n\n',
-            '## [Unreleased]\n\n- Next\n\n',
-        );
-        expect(prepareRelease(first.versionSource, historical, 'patch', date).changelog).toBe(
-            `# Changelog\n\n## [Unreleased]\n\n## [0.1.2] - 2026-11-05\n\n- Next\n\n` +
-                `## [0.1.1] - 2026-11-05\n\n${entries}\n` +
-                `[Unreleased]: ${base}/compare/v0.1.2...HEAD\n` +
-                `[0.1.1]: ${base}/releases/tag/v0.1.1\n` +
-                `[0.1.2]: ${base}/compare/v0.1.1...v0.1.2\n`,
-        );
-    },
-);
+Deno.test('ship preserves entries and history with UTC dates and first/subsequent release links', () => {
+    const first = prepareRelease(versionSource, initial, 'patch', date);
+    expect(first.changelog).toBe(
+        `# Changelog\n\n## [Unreleased]\n\n## [0.1.1] - 2026-11-05\n\n${entries}\n` +
+            `[Unreleased]: ${base}/compare/v0.1.1...HEAD\n` +
+            `[0.1.1]: ${base}/releases/tag/v0.1.1\n`,
+    );
+    const historical = first.changelog.replace(
+        '## [Unreleased]\n\n',
+        '## [Unreleased]\n\n- Next\n\n',
+    );
+    expect(prepareRelease(first.versionSource, historical, 'patch', date).changelog).toBe(
+        `# Changelog\n\n## [Unreleased]\n\n## [0.1.2] - 2026-11-05\n\n- Next\n\n` +
+            `## [0.1.1] - 2026-11-05\n\n${entries}\n` +
+            `[Unreleased]: ${base}/compare/v0.1.2...HEAD\n` +
+            `[0.1.1]: ${base}/releases/tag/v0.1.1\n` +
+            `[0.1.2]: ${base}/compare/v0.1.1...v0.1.2\n`,
+    );
+});
 
-Deno.test(
-    'ship preserves an existing target section byte-for-byte and rejects empty release notes',
-    () => {
-        const existing = `# Changelog\r\n\r\n## [Unreleased]\r\n\r\n## [0.1.1] - 2000-01-01\r\n\r\n- Old\r\n\r\n[0.1.1]: custom\r\n`;
-        const prepared = prepareRelease(versionSource, existing, 'patch', date);
-        expect(prepared.changelog).toBe(existing);
-        expect(prepared.versionSource).toBe(versionSource.replace('0.1.0', '0.1.1'));
-        for (const content of ['', ' \n\t\n', '### Added\n\n### Fixed\n']) {
-            expect(() =>
-                prepareRelease(versionSource, initial.replace(entries, content), 'patch', date),
-            ).toThrow('Unreleased');
-        }
-    },
-);
+Deno.test('ship preserves an existing target section byte-for-byte and rejects empty release notes', () => {
+    const existing = `# Changelog\r\n\r\n## [Unreleased]\r\n\r\n## [0.1.1] - 2000-01-01\r\n\r\n- Old\r\n\r\n[0.1.1]: custom\r\n`;
+    const prepared = prepareRelease(versionSource, existing, 'patch', date);
+    expect(prepared.changelog).toBe(existing);
+    expect(prepared.versionSource).toBe(versionSource.replace('0.1.0', '0.1.1'));
+    for (const content of ['', ' \n\t\n', '### Added\n\n### Fixed\n']) {
+        expect(() =>
+            prepareRelease(versionSource, initial.replace(entries, content), 'patch', date),
+        ).toThrow('Unreleased');
+    }
+});
 
 Deno.test('ship preserves historical references when adding missing release links', () => {
     const history = '## [0.1.0] - 2000-01-01\n\n- History\n\n[custom]: untouched  \n\n';
@@ -88,64 +82,55 @@ Deno.test('ship preserves historical references when adding missing release link
     expect(() => prepareRelease(versionSource, history, 'patch', date)).toThrow('Unreleased');
 });
 
-Deno.test(
-    'ship retains staged preparation or the release commit when local Git steps fail',
-    async () => {
-        for (const failure of ['commit', 'tag']) {
-            await fixture(async (repo, origin) => {
-                const head = await git(repo, 'rev-parse', 'HEAD');
-                const remote = await git(origin, 'show-ref');
-                const hook = failure === 'commit' ? 'pre-commit' : 'post-commit';
-                const script = failure === 'commit' ? 'exit 1' : 'git tag v0.1.1 HEAD^';
-                await Deno.writeTextFile(join(repo, '.git/hooks', hook), `#!/bin/sh\n${script}\n`, {
-                    mode: 0o755,
-                });
-                const result = await ship(repo, 'patch');
-                expect(result.code).toBe(1);
-                expect(result.stderr).toContain(`release ${failure}`);
-                expect(result.stderr).toContain('retained');
-                expect(await Deno.readTextFile(join(repo, versionPath))).toBe(
-                    versionSource.replace('0.1.0', '0.1.1'),
-                );
-                expect(await git(origin, 'show-ref')).toBe(remote);
-                if (failure === 'commit') {
-                    expect(await git(repo, 'rev-parse', 'HEAD')).toBe(head);
-                    expect(await git(repo, 'tag')).toBe('');
-                    expect(await git(repo, 'diff', '--cached', '--name-only')).toBe(
-                        `CHANGELOG.md\n${versionPath}`,
-                    );
-                    expect(await git(repo, 'diff', '--name-only')).toBe('');
-                } else {
-                    expect(await git(repo, 'rev-parse', 'HEAD')).not.toBe(head);
-                    expect(await git(repo, 'rev-parse', 'v0.1.1^{commit}')).toBe(head);
-                    expect(await git(repo, 'status', '--porcelain')).toBe('');
-                }
-            });
-        }
-    },
-);
-
-Deno.test(
-    'ship rejects invalid current versions before changing release files or refs',
-    async () => {
+Deno.test('ship retains staged preparation or the release commit when local Git steps fail', async () => {
+    for (const failure of ['commit', 'tag']) {
         await fixture(async (repo, origin) => {
-            await Deno.writeTextFile(
-                join(repo, versionPath),
-                versionSource.replace('0.1.0', '01.1.0'),
+            const head = await git(repo, 'rev-parse', 'HEAD');
+            const remote = await git(origin, 'show-ref');
+            const hook = failure === 'commit' ? 'pre-commit' : 'post-commit';
+            const script = failure === 'commit' ? 'exit 1' : 'git tag v0.1.1 HEAD^';
+            await Deno.writeTextFile(join(repo, '.git/hooks', hook), `#!/bin/sh\n${script}\n`, {
+                mode: 0o755,
+            });
+            const result = await ship(repo, 'patch');
+            expect(result.code).toBe(1);
+            expect(result.stderr).toContain(`release ${failure}`);
+            expect(result.stderr).toContain('retained');
+            expect(await Deno.readTextFile(join(repo, versionPath))).toBe(
+                versionSource.replace('0.1.0', '0.1.1'),
             );
-            await git(repo, 'add', versionPath);
-            await git(repo, 'commit', '-m', 'Invalid version fixture');
-            await git(repo, 'push', 'origin', 'main');
-            const before = await snapshot(repo, origin);
-            for (const args of [['patch'], ['patch', '--dry']]) {
-                const result = await ship(repo, ...args);
-                expect(result.code).toBe(1);
-                expect(result.stderr).toContain('version');
-                expect(await snapshot(repo, origin)).toEqual(before);
+            expect(await git(origin, 'show-ref')).toBe(remote);
+            if (failure === 'commit') {
+                expect(await git(repo, 'rev-parse', 'HEAD')).toBe(head);
+                expect(await git(repo, 'tag')).toBe('');
+                expect(await git(repo, 'diff', '--cached', '--name-only')).toBe(
+                    `CHANGELOG.md\n${versionPath}`,
+                );
+                expect(await git(repo, 'diff', '--name-only')).toBe('');
+            } else {
+                expect(await git(repo, 'rev-parse', 'HEAD')).not.toBe(head);
+                expect(await git(repo, 'rev-parse', 'v0.1.1^{commit}')).toBe(head);
+                expect(await git(repo, 'status', '--porcelain')).toBe('');
             }
         });
-    },
-);
+    }
+});
+
+Deno.test('ship rejects invalid current versions before changing release files or refs', async () => {
+    await fixture(async (repo, origin) => {
+        await Deno.writeTextFile(join(repo, versionPath), versionSource.replace('0.1.0', '01.1.0'));
+        await git(repo, 'add', versionPath);
+        await git(repo, 'commit', '-m', 'Invalid version fixture');
+        await git(repo, 'push', 'origin', 'main');
+        const before = await snapshot(repo, origin);
+        for (const args of [['patch'], ['patch', '--dry']]) {
+            const result = await ship(repo, ...args);
+            expect(result.code).toBe(1);
+            expect(result.stderr).toContain('version');
+            expect(await snapshot(repo, origin)).toEqual(before);
+        }
+    });
+});
 
 type Result = { code: number; stdout: string; stderr: string };
 
@@ -365,69 +350,64 @@ Deno.test('ship allows ahead main and pushes unpublished changes with the releas
     }
 });
 
-Deno.test(
-    'ship prepares dry edits unstaged and normally commits, tags, and atomically pushes',
-    async () => {
-        for (const existing of [false, true]) {
-            const changelog = existing
-                ? '# Changelog\n\n## [Unreleased]\n\n## [0.1.1] - 2000-01-01\n\n- Authored\n\n[0.1.1]: custom\n'
-                : initial;
-            for (const dry of [true, false]) {
-                await fixture(async (repo, origin) => {
-                    const beforeHead = await git(repo, 'rev-parse', 'HEAD');
-                    const beforeRemote = await git(origin, 'show-ref');
-                    const beforeIndex = await git(repo, 'ls-files', '--stage');
-                    const today = new Date();
-                    const result = await ship(repo, ...(dry ? ['--dry', 'patch'] : ['patch']));
-                    expect(result.code, result.stderr).toBe(0);
-                    expect(await Deno.readTextFile(join(repo, versionPath))).toBe(
-                        versionSource.replace('0.1.0', '0.1.1'),
+Deno.test('ship prepares dry edits unstaged and normally commits, tags, and atomically pushes', async () => {
+    for (const existing of [false, true]) {
+        const changelog = existing
+            ? '# Changelog\n\n## [Unreleased]\n\n## [0.1.1] - 2000-01-01\n\n- Authored\n\n[0.1.1]: custom\n'
+            : initial;
+        for (const dry of [true, false]) {
+            await fixture(async (repo, origin) => {
+                const beforeHead = await git(repo, 'rev-parse', 'HEAD');
+                const beforeRemote = await git(origin, 'show-ref');
+                const beforeIndex = await git(repo, 'ls-files', '--stage');
+                const today = new Date();
+                const result = await ship(repo, ...(dry ? ['--dry', 'patch'] : ['patch']));
+                expect(result.code, result.stderr).toBe(0);
+                expect(await Deno.readTextFile(join(repo, versionPath))).toBe(
+                    versionSource.replace('0.1.0', '0.1.1'),
+                );
+                expect(await Deno.readTextFile(join(repo, 'CHANGELOG.md'))).toBe(
+                    prepareRelease(versionSource, changelog, 'patch', today).changelog,
+                );
+                expect(await Deno.readTextFile(join(repo, 'unrelated'))).toBe('unchanged\n');
+                if (dry) {
+                    expect(await git(repo, 'rev-parse', 'HEAD')).toBe(beforeHead);
+                    expect(await git(repo, 'tag')).toBe('');
+                    expect(await git(repo, 'ls-files', '--stage')).toBe(beforeIndex);
+                    expect(await git(origin, 'show-ref')).toBe(beforeRemote);
+                    const prepared = await snapshot(repo, origin);
+                    expect((await ship(repo, 'patch')).code).toBe(1);
+                    expect(await snapshot(repo, origin)).toEqual(prepared);
+                } else {
+                    const head = await git(repo, 'rev-parse', 'HEAD');
+                    expect(await git(repo, 'rev-parse', 'HEAD^')).toBe(beforeHead);
+                    expect(await git(repo, 'rev-parse', 'v0.1.1^{commit}')).toBe(head);
+                    expect(await git(repo, 'cat-file', '-t', 'v0.1.1')).toBe('tag');
+                    expect(await git(repo, 'tag', '-l', '--format=%(contents)', 'v0.1.1')).toBe(
+                        'Release v0.1.1',
                     );
-                    expect(await Deno.readTextFile(join(repo, 'CHANGELOG.md'))).toBe(
-                        prepareRelease(versionSource, changelog, 'patch', today).changelog,
-                    );
-                    expect(await Deno.readTextFile(join(repo, 'unrelated'))).toBe('unchanged\n');
-                    if (dry) {
-                        expect(await git(repo, 'rev-parse', 'HEAD')).toBe(beforeHead);
-                        expect(await git(repo, 'tag')).toBe('');
-                        expect(await git(repo, 'ls-files', '--stage')).toBe(beforeIndex);
-                        expect(await git(origin, 'show-ref')).toBe(beforeRemote);
-                        const prepared = await snapshot(repo, origin);
-                        expect((await ship(repo, 'patch')).code).toBe(1);
-                        expect(await snapshot(repo, origin)).toEqual(prepared);
-                    } else {
-                        const head = await git(repo, 'rev-parse', 'HEAD');
-                        expect(await git(repo, 'rev-parse', 'HEAD^')).toBe(beforeHead);
-                        expect(await git(repo, 'rev-parse', 'v0.1.1^{commit}')).toBe(head);
-                        expect(await git(repo, 'cat-file', '-t', 'v0.1.1')).toBe('tag');
-                        expect(await git(repo, 'tag', '-l', '--format=%(contents)', 'v0.1.1')).toBe(
-                            'Release v0.1.1',
-                        );
-                        expect(await git(origin, 'rev-parse', 'main')).toBe(head);
-                        expect(await git(origin, 'rev-parse', 'v0.1.1^{commit}')).toBe(head);
-                        expect(await git(repo, 'status', '--porcelain')).toBe('');
-                        expect(
-                            (
-                                await git(
-                                    repo,
-                                    'diff-tree',
-                                    '--no-commit-id',
-                                    '--name-only',
-                                    '-r',
-                                    'HEAD',
-                                )
+                    expect(await git(origin, 'rev-parse', 'main')).toBe(head);
+                    expect(await git(origin, 'rev-parse', 'v0.1.1^{commit}')).toBe(head);
+                    expect(await git(repo, 'status', '--porcelain')).toBe('');
+                    expect(
+                        (
+                            await git(
+                                repo,
+                                'diff-tree',
+                                '--no-commit-id',
+                                '--name-only',
+                                '-r',
+                                'HEAD',
                             )
-                                .split('\n')
-                                .sort(),
-                        ).toEqual(
-                            (existing ? [versionPath] : ['CHANGELOG.md', versionPath]).sort(),
-                        );
-                    }
-                }, changelog);
-            }
+                        )
+                            .split('\n')
+                            .sort(),
+                    ).toEqual((existing ? [versionPath] : ['CHANGELOG.md', versionPath]).sort());
+                }
+            }, changelog);
         }
-    },
-);
+    }
+});
 
 Deno.test('ship invalid release inputs leave files, index and refs unchanged', async () => {
     for (const content of ['', ' \n\t\n', '### Added\n\n### Fixed\n']) {
@@ -446,72 +426,62 @@ Deno.test('ship invalid release inputs leave files, index and refs unchanged', a
     }
 });
 
-Deno.test(
-    'ship retains local release state on remote races, rejection, and missing atomic support',
-    async () => {
-        for (const failure of ['race', 'tag', 'reject', 'atomic']) {
-            await fixture(async (repo, origin) => {
-                const old = await git(repo, 'rev-parse', 'HEAD');
-                let remoteMain = old;
-                if (failure === 'atomic') {
-                    await git(origin, 'config', 'receive.advertiseAtomic', 'false');
-                } else if (failure === 'reject') {
-                    await Deno.writeTextFile(
-                        join(origin, 'hooks/pre-receive'),
-                        '#!/bin/sh\nexit 1\n',
-                        { mode: 0o755 },
+Deno.test('ship retains local release state on remote races, rejection, and missing atomic support', async () => {
+    for (const failure of ['race', 'tag', 'reject', 'atomic']) {
+        await fixture(async (repo, origin) => {
+            const old = await git(repo, 'rev-parse', 'HEAD');
+            let remoteMain = old;
+            if (failure === 'atomic') {
+                await git(origin, 'config', 'receive.advertiseAtomic', 'false');
+            } else if (failure === 'reject') {
+                await Deno.writeTextFile(join(origin, 'hooks/pre-receive'), '#!/bin/sh\nexit 1\n', {
+                    mode: 0o755,
+                });
+            } else {
+                // A real pre-push hook changes the bare origin after ship's preflight.
+                if (failure === 'race') {
+                    const tree = await git(repo, 'rev-parse', 'HEAD^{tree}');
+                    remoteMain = await git(
+                        repo,
+                        'commit-tree',
+                        tree,
+                        '-p',
+                        old,
+                        '-m',
+                        'Concurrent',
                     );
-                } else {
-                    // A real pre-push hook changes the bare origin after ship's preflight.
-                    if (failure === 'race') {
-                        const tree = await git(repo, 'rev-parse', 'HEAD^{tree}');
-                        remoteMain = await git(
-                            repo,
-                            'commit-tree',
-                            tree,
-                            '-p',
-                            old,
-                            '-m',
-                            'Concurrent',
-                        );
-                        await git(
-                            repo,
-                            'push',
-                            'origin',
-                            `${remoteMain}:refs/heads/fixture-object`,
-                        );
-                    }
-                    const ref = failure === 'race' ? 'refs/heads/main' : 'refs/tags/v0.1.1';
-                    await Deno.writeTextFile(
-                        join(repo, '.git/hooks/pre-push'),
-                        `#!/bin/sh\ngit --git-dir='${origin}' update-ref ${ref} ${remoteMain}\n`,
-                        { mode: 0o755 },
-                    );
+                    await git(repo, 'push', 'origin', `${remoteMain}:refs/heads/fixture-object`);
                 }
-                const result = await ship(repo, 'patch');
-                expect(result.code).toBe(1);
-                expect(result.stderr).toContain('atomic push');
-                expect(result.stderr).toContain('retained');
-                expect(result.stderr).toContain('v0.1.1');
-                const head = await git(repo, 'rev-parse', 'HEAD');
-                expect(head).not.toBe(old);
-                expect(await git(repo, 'rev-parse', 'v0.1.1^{commit}')).toBe(head);
-                expect(await git(repo, 'status', '--porcelain')).toBe('');
-                expect(await Deno.readTextFile(join(repo, versionPath))).toBe(
-                    versionSource.replace('0.1.0', '0.1.1'),
+                const ref = failure === 'race' ? 'refs/heads/main' : 'refs/tags/v0.1.1';
+                await Deno.writeTextFile(
+                    join(repo, '.git/hooks/pre-push'),
+                    `#!/bin/sh\ngit --git-dir='${origin}' update-ref ${ref} ${remoteMain}\n`,
+                    { mode: 0o755 },
                 );
-                expect(await git(origin, 'rev-parse', 'main')).toBe(remoteMain);
-                const remoteTag = await run(origin, 'git', [
-                    'rev-parse',
-                    '--verify',
-                    'refs/tags/v0.1.1',
-                ]);
-                if (failure === 'tag') {
-                    expect(remoteTag.stdout.trim()).toBe(old);
-                } else {
-                    expect(remoteTag.code).not.toBe(0);
-                }
-            });
-        }
-    },
-);
+            }
+            const result = await ship(repo, 'patch');
+            expect(result.code).toBe(1);
+            expect(result.stderr).toContain('atomic push');
+            expect(result.stderr).toContain('retained');
+            expect(result.stderr).toContain('v0.1.1');
+            const head = await git(repo, 'rev-parse', 'HEAD');
+            expect(head).not.toBe(old);
+            expect(await git(repo, 'rev-parse', 'v0.1.1^{commit}')).toBe(head);
+            expect(await git(repo, 'status', '--porcelain')).toBe('');
+            expect(await Deno.readTextFile(join(repo, versionPath))).toBe(
+                versionSource.replace('0.1.0', '0.1.1'),
+            );
+            expect(await git(origin, 'rev-parse', 'main')).toBe(remoteMain);
+            const remoteTag = await run(origin, 'git', [
+                'rev-parse',
+                '--verify',
+                'refs/tags/v0.1.1',
+            ]);
+            if (failure === 'tag') {
+                expect(remoteTag.stdout.trim()).toBe(old);
+            } else {
+                expect(remoteTag.code).not.toBe(0);
+            }
+        });
+    }
+});

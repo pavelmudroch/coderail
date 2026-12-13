@@ -247,21 +247,18 @@ Deno.test('Idea create resolves split parents by path, ID, slug, and title', asy
     });
 });
 
-Deno.test(
-    'Idea create rejects existing directories and files without overwriting them',
-    async () => {
-        await withWorkspace(async (cwd, plans) => {
-            await create(cwd, ['New idea']);
-            const ideaPath = join(plans, 'new-idea');
-            const original = await Deno.readTextFile(join(ideaPath, 'IDEA.md'));
-            await expectFailure(create(cwd, ['New idea']), 'New idea', 'already exists');
-            expect(await Deno.readTextFile(join(ideaPath, 'IDEA.md'))).toBe(original);
-            await Deno.writeTextFile(join(plans, 'occupied'), 'Keep me');
-            await expectFailure(create(cwd, ['Occupied']), 'Occupied', 'already exists');
-            expect(await Deno.readTextFile(join(plans, 'occupied'))).toBe('Keep me');
-        });
-    },
-);
+Deno.test('Idea create rejects existing directories and files without overwriting them', async () => {
+    await withWorkspace(async (cwd, plans) => {
+        await create(cwd, ['New idea']);
+        const ideaPath = join(plans, 'new-idea');
+        const original = await Deno.readTextFile(join(ideaPath, 'IDEA.md'));
+        await expectFailure(create(cwd, ['New idea']), 'New idea', 'already exists');
+        expect(await Deno.readTextFile(join(ideaPath, 'IDEA.md'))).toBe(original);
+        await Deno.writeTextFile(join(plans, 'occupied'), 'Keep me');
+        await expectFailure(create(cwd, ['Occupied']), 'Occupied', 'already exists');
+        expect(await Deno.readTextFile(join(plans, 'occupied'))).toBe('Keep me');
+    });
+});
 
 Deno.test('Idea create rejects missing and unsplit parents', async () => {
     await withWorkspace(async (cwd, plans) => {

@@ -63,104 +63,94 @@ Deno.test('Codex binds absolute homes once and ignores every global override loc
 });
 
 for (const scope of ['global', 'local'] as const) {
-    Deno.test(
-        `Codex ${scope} preserves general instruction bytes and caller ownership`,
-        async () => {
-            using connector = new CodexConnector({ scope, projectRoot: '/project' });
-            const source = file('source/AGENTS.md', '\uFEFF' + references);
-            const before = structuredClone(source);
-            const outputs = await connector.translateGlobalInstructions(source);
-            expect(outputs).toEqual([file('AGENTS.md', '\uFEFF' + replaced)]);
-            expect(source).toEqual(before);
-            for (const output of outputs) {
-                output.content.fill(0);
-            }
-            expect(source).toEqual(before);
-            await expect(
-                connector.translateGlobalInstructions({
-                    path: 'source/AGENTS.md',
-                    content: new Uint8Array([255]),
-                }),
-            ).rejects.toThrow('source/AGENTS.md: invalid UTF-8');
-        },
-    );
+    Deno.test(`Codex ${scope} preserves general instruction bytes and caller ownership`, async () => {
+        using connector = new CodexConnector({ scope, projectRoot: '/project' });
+        const source = file('source/AGENTS.md', '\uFEFF' + references);
+        const before = structuredClone(source);
+        const outputs = await connector.translateGlobalInstructions(source);
+        expect(outputs).toEqual([file('AGENTS.md', '\uFEFF' + replaced)]);
+        expect(source).toEqual(before);
+        for (const output of outputs) {
+            output.content.fill(0);
+        }
+        expect(source).toEqual(before);
+        await expect(
+            connector.translateGlobalInstructions({
+                path: 'source/AGENTS.md',
+                content: new Uint8Array([255]),
+            }),
+        ).rejects.toThrow('source/AGENTS.md: invalid UTF-8');
+    });
 
-    Deno.test(
-        `Codex ${scope} translates only root skills and copies every supporting byte`,
-        async () => {
-            using connector = new CodexConnector({ scope, projectRoot: '/project' });
-            const prefix = scope === 'local' ? '.codex/' : '';
-            const root =
-                '\uFEFF---\r\nname: "example"\r\ndescription: "Use <skill>one</skill>"\r\n---\r\n';
-            const sources = [
-                file('SKILL.md', root + references),
-                file('nested/notes.md', references),
-                { path: 'nested/text.txt', content: new Uint8Array([255, 10]) },
-                { path: 'nested/image.png', content: new Uint8Array([0, 137, 255]) },
-            ];
-            const before = structuredClone(sources);
-            const outputs = await connector.translateSkill('example', sources);
-            expect(outputs).toEqual([
-                file(
-                    `${prefix}skills/example/SKILL.md`,
-                    root.replace('<skill>one</skill>', '$one') + replaced,
-                ),
-                file(`${prefix}skills/example/nested/notes.md`, references),
-                {
-                    path: `${prefix}skills/example/nested/text.txt`,
-                    content: new Uint8Array([255, 10]),
-                },
-                {
-                    path: `${prefix}skills/example/nested/image.png`,
-                    content: new Uint8Array([0, 137, 255]),
-                },
-            ]);
-            expect(sources).toEqual(before);
-            for (const output of outputs) {
-                output.content.fill(0);
-            }
-            expect(sources).toEqual(before);
-        },
-    );
+    Deno.test(`Codex ${scope} translates only root skills and copies every supporting byte`, async () => {
+        using connector = new CodexConnector({ scope, projectRoot: '/project' });
+        const prefix = scope === 'local' ? '.codex/' : '';
+        const root =
+            '\uFEFF---\r\nname: "example"\r\ndescription: "Use <skill>one</skill>"\r\n---\r\n';
+        const sources = [
+            file('SKILL.md', root + references),
+            file('nested/notes.md', references),
+            { path: 'nested/text.txt', content: new Uint8Array([255, 10]) },
+            { path: 'nested/image.png', content: new Uint8Array([0, 137, 255]) },
+        ];
+        const before = structuredClone(sources);
+        const outputs = await connector.translateSkill('example', sources);
+        expect(outputs).toEqual([
+            file(
+                `${prefix}skills/example/SKILL.md`,
+                root.replace('<skill>one</skill>', '$one') + replaced,
+            ),
+            file(`${prefix}skills/example/nested/notes.md`, references),
+            {
+                path: `${prefix}skills/example/nested/text.txt`,
+                content: new Uint8Array([255, 10]),
+            },
+            {
+                path: `${prefix}skills/example/nested/image.png`,
+                content: new Uint8Array([0, 137, 255]),
+            },
+        ]);
+        expect(sources).toEqual(before);
+        for (const output of outputs) {
+            output.content.fill(0);
+        }
+        expect(sources).toEqual(before);
+    });
 
-    Deno.test(
-        `Codex ${scope} emits explicit invocation policies with independent fixed YAML fixtures`,
-        async () => {
-            using connector = new CodexConnector({ scope, projectRoot: '/project' });
-            const prefix = scope === 'local' ? '.codex/' : '';
-            for (const unsupported of ['', 'user-invocable: false\n']) {
-                for (const option of [undefined, false, true]) {
-                    const flag =
-                        option === undefined ? '' : `disable-model-invocation: ${option}\n`;
-                    const source = file(
-                        'SKILL.md',
-                        `---\nname: example\ndescription: Example\n${unsupported}${flag}---\n${references}`,
+    Deno.test(`Codex ${scope} emits explicit invocation policies with independent fixed YAML fixtures`, async () => {
+        using connector = new CodexConnector({ scope, projectRoot: '/project' });
+        const prefix = scope === 'local' ? '.codex/' : '';
+        for (const unsupported of ['', 'user-invocable: false\n']) {
+            for (const option of [undefined, false, true]) {
+                const flag = option === undefined ? '' : `disable-model-invocation: ${option}\n`;
+                const source = file(
+                    'SKILL.md',
+                    `---\nname: example\ndescription: Example\n${unsupported}${flag}---\n${references}`,
+                );
+                const before = structuredClone(source);
+                const expected =
+                    option === undefined
+                        ? `---\nname: example\ndescription: Example\n${unsupported}---\n${replaced}`
+                        : `---\nname: "example"\ndescription: "Example"\n${unsupported}---\n${replaced}`;
+                const outputs = [file(`${prefix}skills/example/SKILL.md`, expected)];
+                if (option !== undefined) {
+                    outputs.push(
+                        file(
+                            `${prefix}skills/example/agents/openai.yaml`,
+                            option
+                                ? 'policy:\n  allow_implicit_invocation: false\n'
+                                : 'policy:\n  allow_implicit_invocation: true\n',
+                        ),
                     );
-                    const before = structuredClone(source);
-                    const expected =
-                        option === undefined
-                            ? `---\nname: example\ndescription: Example\n${unsupported}---\n${replaced}`
-                            : `---\nname: "example"\ndescription: "Example"\n${unsupported}---\n${replaced}`;
-                    const outputs = [file(`${prefix}skills/example/SKILL.md`, expected)];
-                    if (option !== undefined) {
-                        outputs.push(
-                            file(
-                                `${prefix}skills/example/agents/openai.yaml`,
-                                option
-                                    ? 'policy:\n  allow_implicit_invocation: false\n'
-                                    : 'policy:\n  allow_implicit_invocation: true\n',
-                            ),
-                        );
-                    }
-                    expect(await connector.translateSkill('example', [source])).toEqual(outputs);
-                    expect(connector.obsoleteSkillFiles('example', outputs)).toEqual(
-                        option === undefined ? [`${prefix}skills/example/agents/openai.yaml`] : [],
-                    );
-                    expect(source).toEqual(before);
                 }
+                expect(await connector.translateSkill('example', [source])).toEqual(outputs);
+                expect(connector.obsoleteSkillFiles('example', outputs)).toEqual(
+                    option === undefined ? [`${prefix}skills/example/agents/openai.yaml`] : [],
+                );
+                expect(source).toEqual(before);
             }
-        },
-    );
+        }
+    });
 }
 
 const invalidMetadata: [string, string][] = [
@@ -176,84 +166,76 @@ const invalidMetadata: [string, string][] = [
     ['---\nname: other\ndescription: text\n---', 'must equal "example"'],
 ];
 
-Deno.test(
-    'Codex rejects missing roots and invalid skill metadata with source and reason',
-    async () => {
-        using connector = new CodexConnector({ scope: 'local', projectRoot: '/project' });
-        for (const files of [
-            [],
-            [file('nested/SKILL.md', metadata)],
-            [file('support.txt', 'support')],
-        ]) {
-            await expect(connector.translateSkill('example', files)).rejects.toThrow(
-                'skills/example/SKILL.md: missing root SKILL.md',
-            );
-        }
-        for (const [text, reason] of [
-            ...invalidMetadata,
-            ...['"true"', '42', '[]', '""'].map((value): [string, string] => [
-                metadata.replace('---\n', `---\ndisable-model-invocation: ${value}\n`),
-                'disable-model-invocation must be a boolean',
-            ]),
-        ]) {
-            const source = file('SKILL.md', text);
-            const before = structuredClone(source);
-            await expect(connector.translateSkill('example', [source])).rejects.toThrow(
-                'skills/example/SKILL.md:',
-            );
-            await expect(connector.translateSkill('example', [source])).rejects.toThrow(reason);
-            expect(source).toEqual(before);
-        }
-        await expect(
-            connector.translateSkill('example', [
-                { path: 'SKILL.md', content: new Uint8Array([255]) },
-            ]),
-        ).rejects.toThrow('skills/example/SKILL.md: invalid UTF-8');
-    },
-);
+Deno.test('Codex rejects missing roots and invalid skill metadata with source and reason', async () => {
+    using connector = new CodexConnector({ scope: 'local', projectRoot: '/project' });
+    for (const files of [
+        [],
+        [file('nested/SKILL.md', metadata)],
+        [file('support.txt', 'support')],
+    ]) {
+        await expect(connector.translateSkill('example', files)).rejects.toThrow(
+            'skills/example/SKILL.md: missing root SKILL.md',
+        );
+    }
+    for (const [text, reason] of [
+        ...invalidMetadata,
+        ...['"true"', '42', '[]', '""'].map((value): [string, string] => [
+            metadata.replace('---\n', `---\ndisable-model-invocation: ${value}\n`),
+            'disable-model-invocation must be a boolean',
+        ]),
+    ]) {
+        const source = file('SKILL.md', text);
+        const before = structuredClone(source);
+        await expect(connector.translateSkill('example', [source])).rejects.toThrow(
+            'skills/example/SKILL.md:',
+        );
+        await expect(connector.translateSkill('example', [source])).rejects.toThrow(reason);
+        expect(source).toEqual(before);
+    }
+    await expect(
+        connector.translateSkill('example', [{ path: 'SKILL.md', content: new Uint8Array([255]) }]),
+    ).rejects.toThrow('skills/example/SKILL.md: invalid UTF-8');
+});
 
 for (const scope of ['global', 'local'] as const) {
-    Deno.test(
-        `Codex ${scope} flattens native subagents and emits only inherited-setting TOML fields`,
-        async () => {
-            using connector = new CodexConnector({ scope, projectRoot: '/project' });
-            const prefix = scope === 'local' ? '.codex/' : '';
-            const source = file(
-                'review/worker.md',
-                '---\nname: worker\ndescription: \'Use "quotes", \\paths\tž <skill>one</skill>\'\nmodel: ignored\nreasoning: ignored\npermissions: ignored\n---\n' +
-                    references +
-                    '\n"\\\t\b\f\u0000\u0001\u007f',
-            );
-            const before = structuredClone(source);
-            const expected =
-                'name = "worker"\n' +
-                'description = "Use \\"quotes\\", \\\\paths\\tž $one"\n' +
-                'developer_instructions = "$absent $one $one\\r\\n```\\r\\n$two\\r\\n```\\r\\nUnicode žluťoučký 🐈\\n\\"\\\\\\t\\b\\f\\u0000\\u0001\\u007f"\n';
-            const outputs = await connector.translateSubagent(source);
-            expect(outputs).toEqual([file(`${prefix}agents/worker.toml`, expected)]);
-            expect(source).toEqual(before);
-            for (const output of outputs) {
-                output.content.fill(0);
-            }
-            expect(source).toEqual(before);
-            expect(
-                await connector.translateSubagent(
-                    file('other/worker.md', '---\nname: worker\ndescription: Work\n---\n'),
-                ),
-            ).toEqual([
-                file(
-                    `${prefix}agents/worker.toml`,
-                    'name = "worker"\ndescription = "Work"\ndeveloper_instructions = ""\n',
-                ),
-            ]);
-            expect(await connector.translateSubagent(file('example.md', metadata))).toEqual([
-                file(
-                    `${prefix}agents/example.toml`,
-                    'name = "example"\ndescription = "Example"\ndeveloper_instructions = ""\n',
-                ),
-            ]);
-        },
-    );
+    Deno.test(`Codex ${scope} flattens native subagents and emits only inherited-setting TOML fields`, async () => {
+        using connector = new CodexConnector({ scope, projectRoot: '/project' });
+        const prefix = scope === 'local' ? '.codex/' : '';
+        const source = file(
+            'review/worker.md',
+            '---\nname: worker\ndescription: \'Use "quotes", \\paths\tž <skill>one</skill>\'\nmodel: ignored\nreasoning: ignored\npermissions: ignored\n---\n' +
+                references +
+                '\n"\\\t\b\f\u0000\u0001\u007f',
+        );
+        const before = structuredClone(source);
+        const expected =
+            'name = "worker"\n' +
+            'description = "Use \\"quotes\\", \\\\paths\\tž $one"\n' +
+            'developer_instructions = "$absent $one $one\\r\\n```\\r\\n$two\\r\\n```\\r\\nUnicode žluťoučký 🐈\\n\\"\\\\\\t\\b\\f\\u0000\\u0001\\u007f"\n';
+        const outputs = await connector.translateSubagent(source);
+        expect(outputs).toEqual([file(`${prefix}agents/worker.toml`, expected)]);
+        expect(source).toEqual(before);
+        for (const output of outputs) {
+            output.content.fill(0);
+        }
+        expect(source).toEqual(before);
+        expect(
+            await connector.translateSubagent(
+                file('other/worker.md', '---\nname: worker\ndescription: Work\n---\n'),
+            ),
+        ).toEqual([
+            file(
+                `${prefix}agents/worker.toml`,
+                'name = "worker"\ndescription = "Work"\ndeveloper_instructions = ""\n',
+            ),
+        ]);
+        expect(await connector.translateSubagent(file('example.md', metadata))).toEqual([
+            file(
+                `${prefix}agents/example.toml`,
+                'name = "example"\ndescription = "Example"\ndeveloper_instructions = ""\n',
+            ),
+        ]);
+    });
 }
 
 Deno.test('Codex validates subagent metadata and UTF-8 with source-specific reasons', async () => {

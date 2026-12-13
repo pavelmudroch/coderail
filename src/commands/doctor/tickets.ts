@@ -174,7 +174,8 @@ async function check(projectRoot: string, signal: AbortSignal): Promise<DoctorRe
         const moving = destination !== item.path;
         const repairKey = id === undefined ? undefined : `ticket:${id}`;
         for (const failure of [item.filenameFinding, item.placementFinding] as (
-            DoctorFailure | undefined
+            | DoctorFailure
+            | undefined
         )[]) {
             if (failure) {
                 failure.repairKey = repairKey;
@@ -201,7 +202,8 @@ async function check(projectRoot: string, signal: AbortSignal): Promise<DoctorRe
         };
         repairs.set(id, repair);
         for (const failure of [item.filenameFinding, item.placementFinding] as (
-            DoctorFailure | undefined
+            | DoctorFailure
+            | undefined
         )[]) {
             if (failure) {
                 failure.repairable = true;

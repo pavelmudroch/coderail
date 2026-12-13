@@ -333,282 +333,263 @@ Deno.test('Conf::loadConfiguration ignores legacy loop settings at both scopes',
     expect(config.defaultHarness).toBe('claude');
 });
 
-Deno.test(
-    'Conf diagnostics validate independent sources and discard all partial settings on failure',
-    async () => {
-        const { diagnoseConfiguration } = await import('../../src/conf/load-configuration.ts');
-        const root = await Deno.makeTempDir();
-        const project = join(root, 'project');
-        const global = globalArguments({
-            verbose: true,
-            noColor: true,
-            nonInteractive: true,
-            cwd: project,
+Deno.test('Conf diagnostics validate independent sources and discard all partial settings on failure', async () => {
+    const { diagnoseConfiguration } = await import('../../src/conf/load-configuration.ts');
+    const root = await Deno.makeTempDir();
+    const project = join(root, 'project');
+    const global = globalArguments({
+        verbose: true,
+        noColor: true,
+        nonInteractive: true,
+        cwd: project,
+    });
+    try {
+        await Deno.mkdir(join(project, '.coderail'), { recursive: true });
+        await Deno.writeTextFile(
+            join(root, 'config'),
+            'default_harness = "saved"\n[[verify.rules]]\npattern = "*"\ncommands = []',
+        );
+        await Deno.writeTextFile(join(project, '.coderail', 'config'), 'log_level = "quiet"');
+        const context = { installRoot: root, repositoryRoots: [project] };
+        await withConfigurationEnvironment({}, async () => {
+            expect(
+                (await diagnoseConfiguration(context, global)).configuration.defaultHarness,
+            ).toBe('saved');
         });
-        try {
-            await Deno.mkdir(join(project, '.coderail'), { recursive: true });
-            await Deno.writeTextFile(
-                join(root, 'config'),
-                'default_harness = "saved"\n[[verify.rules]]\npattern = "*"\ncommands = []',
-            );
-            await Deno.writeTextFile(join(project, '.coderail', 'config'), 'log_level = "quiet"');
-            const context = { installRoot: root, repositoryRoots: [project] };
-            await withConfigurationEnvironment({}, async () => {
-                expect(
-                    (await diagnoseConfiguration(context, global)).configuration.defaultHarness,
-                ).toBe('saved');
+        await withConfigurationEnvironment({ LOG_LEVEL: 'bad' }, async () => {
+            const result = await diagnoseConfiguration(context, global);
+            expect(result.errors).toHaveLength(1);
+            expect(result.configuration.defaultHarness).toBeUndefined();
+            expect(result.configuration.verify.rules).toEqual([]);
+            expect(result.configuration.logLevel).toBe('verbose');
+        });
+        await Deno.writeTextFile(join(project, '.coderail', 'config'), 'unknown = true');
+        await withConfigurationEnvironment({ LOG_LEVEL: 'bad' }, async () => {
+            const result = await diagnoseConfiguration(context, global);
+            expect(result.errors).toHaveLength(2);
+            expect(result.configuration).toMatchObject({
+                defaultHarness: undefined,
+                logLevel: 'verbose',
+                noColor: true,
+                nonInteractive: true,
+                verify: { rules: [] },
             });
-            await withConfigurationEnvironment({ LOG_LEVEL: 'bad' }, async () => {
-                const result = await diagnoseConfiguration(context, global);
-                expect(result.errors).toHaveLength(1);
-                expect(result.configuration.defaultHarness).toBeUndefined();
-                expect(result.configuration.verify.rules).toEqual([]);
-                expect(result.configuration.logLevel).toBe('verbose');
-            });
-            await Deno.writeTextFile(join(project, '.coderail', 'config'), 'unknown = true');
-            await withConfigurationEnvironment({ LOG_LEVEL: 'bad' }, async () => {
-                const result = await diagnoseConfiguration(context, global);
-                expect(result.errors).toHaveLength(2);
-                expect(result.configuration).toMatchObject({
-                    defaultHarness: undefined,
-                    logLevel: 'verbose',
-                    noColor: true,
-                    nonInteractive: true,
-                    verify: { rules: [] },
-                });
-            });
-            await Deno.writeTextFile(join(root, 'config'), 'unknown = true');
-            await withConfigurationEnvironment({ LOG_LEVEL: 'bad' }, async () => {
-                expect((await diagnoseConfiguration(context, global)).errors).toHaveLength(3);
-            });
-            await Deno.remove(join(root, 'config'));
-            await Deno.writeTextFile(join(project, '.coderail', 'config'), '');
-            await withConfigurationEnvironment({}, async () => {
-                expect((await diagnoseConfiguration(context, global)).errors).toEqual([]);
-            });
-        } finally {
-            await Deno.remove(root, { recursive: true });
-        }
-    },
-);
+        });
+        await Deno.writeTextFile(join(root, 'config'), 'unknown = true');
+        await withConfigurationEnvironment({ LOG_LEVEL: 'bad' }, async () => {
+            expect((await diagnoseConfiguration(context, global)).errors).toHaveLength(3);
+        });
+        await Deno.remove(join(root, 'config'));
+        await Deno.writeTextFile(join(project, '.coderail', 'config'), '');
+        await withConfigurationEnvironment({}, async () => {
+            expect((await diagnoseConfiguration(context, global)).errors).toEqual([]);
+        });
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
 
-Deno.test(
-    'Conf diagnostics handle unavailable paths, read errors, fresh defaults and cancellation',
-    async () => {
-        const { createConfiguration, diagnoseConfiguration } =
-            await import('../../src/conf/load-configuration.ts');
-        const root = await Deno.makeTempDir();
-        const open = Deno.open;
-        const env = Deno.env.get;
-        const controller = new AbortController();
-        try {
-            await withConfigurationEnvironment({}, async () => {
-                expect(
-                    (await diagnoseConfiguration({ repositoryRoots: [] }, globalArguments()))
-                        .errors,
-                ).toEqual([]);
-                expect(
-                    (
-                        await diagnoseConfiguration(
-                            { repositoryRoots: [root] },
-                            globalArguments(),
-                            controller.signal,
-                        )
-                    ).errors,
-                ).toEqual([]);
-                await Deno.writeTextFile(join(root, 'config'), '');
-                await Deno.mkdir(join(root, '.coderail'));
-                await Deno.writeTextFile(join(root, '.coderail', 'config'), '');
-                Deno.open = () => Promise.reject(new Deno.errors.PermissionDenied('unreadable'));
-                const result = await diagnoseConfiguration(
-                    { installRoot: root, repositoryRoots: [root] },
-                    globalArguments({ quiet: true }),
-                    controller.signal,
-                );
-                expect(result.errors).toHaveLength(2);
-                expect(result.configuration.logLevel).toBe('quiet');
-                Deno.env.get = () => {
-                    throw new Deno.errors.PermissionDenied('environment');
-                };
-                expect(
-                    (
-                        await diagnoseConfiguration(
-                            { repositoryRoots: [] },
-                            globalArguments(),
-                            controller.signal,
-                        )
-                    ).errors,
-                ).toHaveLength(1);
-                Deno.env.get = env;
-                Deno.open = () => {
-                    controller.abort(new Error('cancelled while reading'));
-                    return Promise.reject(new Deno.errors.PermissionDenied());
-                };
-                await expect(
-                    diagnoseConfiguration(
-                        { installRoot: root, repositoryRoots: [] },
+Deno.test('Conf diagnostics handle unavailable paths, read errors, fresh defaults and cancellation', async () => {
+    const { createConfiguration, diagnoseConfiguration } = await import(
+        '../../src/conf/load-configuration.ts'
+    );
+    const root = await Deno.makeTempDir();
+    const open = Deno.open;
+    const env = Deno.env.get;
+    const controller = new AbortController();
+    try {
+        await withConfigurationEnvironment({}, async () => {
+            expect(
+                (await diagnoseConfiguration({ repositoryRoots: [] }, globalArguments())).errors,
+            ).toEqual([]);
+            expect(
+                (
+                    await diagnoseConfiguration(
+                        { repositoryRoots: [root] },
                         globalArguments(),
                         controller.signal,
-                    ),
-                ).rejects.toThrow('cancelled while reading');
-            });
-            const first = createConfiguration();
-            first.verify.rules.push({ pattern: '*', commands: [] });
-            expect(createConfiguration().verify.rules).toEqual([]);
-        } finally {
-            Deno.open = open;
-            Deno.env.get = env;
-            await Deno.remove(root, { recursive: true });
-        }
-    },
-);
-
-Deno.test(
-    'Conf diagnostics validate source repository settings without merging them into another project',
-    async () => {
-        const { diagnoseConfiguration } = await import('../../src/conf/load-configuration.ts');
-        const root = await Deno.makeTempDir();
-        try {
+                    )
+                ).errors,
+            ).toEqual([]);
+            await Deno.writeTextFile(join(root, 'config'), '');
             await Deno.mkdir(join(root, '.coderail'));
-            await Deno.writeTextFile(
-                join(root, '.coderail', 'config'),
-                'default_harness = "source-only"',
+            await Deno.writeTextFile(join(root, '.coderail', 'config'), '');
+            Deno.open = () => Promise.reject(new Deno.errors.PermissionDenied('unreadable'));
+            const result = await diagnoseConfiguration(
+                { installRoot: root, repositoryRoots: [root] },
+                globalArguments({ quiet: true }),
+                controller.signal,
             );
-            await withConfigurationEnvironment({}, async () => {
-                const context = { repositoryRoots: [], validationRoots: [root] };
-                expect(
-                    (await diagnoseConfiguration(context, globalArguments())).configuration
-                        .defaultHarness,
-                ).toBeUndefined();
-                expect(
-                    (
-                        await diagnoseConfiguration(
-                            { repositoryRoots: [root], validationRoots: [root] },
-                            globalArguments(),
-                        )
-                    ).configuration.defaultHarness,
-                ).toBe('source-only');
-                await Deno.remove(join(root, '.coderail', 'config'));
-                expect((await diagnoseConfiguration(context, globalArguments())).errors).toEqual(
-                    [],
-                );
-                await Deno.writeTextFile(join(root, '.coderail', 'config'), 'unknown = true');
-                expect(
-                    (await diagnoseConfiguration(context, globalArguments())).errors,
-                ).toHaveLength(1);
-            });
-        } finally {
-            await Deno.remove(root, { recursive: true });
-        }
-    },
-);
+            expect(result.errors).toHaveLength(2);
+            expect(result.configuration.logLevel).toBe('quiet');
+            Deno.env.get = () => {
+                throw new Deno.errors.PermissionDenied('environment');
+            };
+            expect(
+                (
+                    await diagnoseConfiguration(
+                        { repositoryRoots: [] },
+                        globalArguments(),
+                        controller.signal,
+                    )
+                ).errors,
+            ).toHaveLength(1);
+            Deno.env.get = env;
+            Deno.open = () => {
+                controller.abort(new Error('cancelled while reading'));
+                return Promise.reject(new Deno.errors.PermissionDenied());
+            };
+            await expect(
+                diagnoseConfiguration(
+                    { installRoot: root, repositoryRoots: [] },
+                    globalArguments(),
+                    controller.signal,
+                ),
+            ).rejects.toThrow('cancelled while reading');
+        });
+        const first = createConfiguration();
+        first.verify.rules.push({ pattern: '*', commands: [] });
+        expect(createConfiguration().verify.rules).toEqual([]);
+    } finally {
+        Deno.open = open;
+        Deno.env.get = env;
+        await Deno.remove(root, { recursive: true });
+    }
+});
 
-Deno.test(
-    'Conf diagnostics reject unsupported sources before opening and preserve regular symlinks',
-    async () => {
-        const { diagnoseConfiguration } = await import('../../src/conf/load-configuration.ts');
-        const root = await Deno.makeTempDir();
-        const open = Deno.open;
-        const stat = Deno.stat;
-        try {
-            const source = join(root, 'source');
-            const project = join(root, 'project');
-            await Deno.mkdir(join(source, '.coderail'), { recursive: true });
-            await Deno.mkdir(join(project, '.coderail'), { recursive: true });
-            const paths = [
-                join(root, 'config'),
-                join(source, '.coderail', 'config'),
-                join(project, '.coderail', 'config'),
-            ];
-            for (const path of paths) {
-                await Deno.writeTextFile(path, 'log_level = "quiet"');
+Deno.test('Conf diagnostics validate source repository settings without merging them into another project', async () => {
+    const { diagnoseConfiguration } = await import('../../src/conf/load-configuration.ts');
+    const root = await Deno.makeTempDir();
+    try {
+        await Deno.mkdir(join(root, '.coderail'));
+        await Deno.writeTextFile(
+            join(root, '.coderail', 'config'),
+            'default_harness = "source-only"',
+        );
+        await withConfigurationEnvironment({}, async () => {
+            const context = { repositoryRoots: [], validationRoots: [root] };
+            expect(
+                (await diagnoseConfiguration(context, globalArguments())).configuration
+                    .defaultHarness,
+            ).toBeUndefined();
+            expect(
+                (
+                    await diagnoseConfiguration(
+                        { repositoryRoots: [root], validationRoots: [root] },
+                        globalArguments(),
+                    )
+                ).configuration.defaultHarness,
+            ).toBe('source-only');
+            await Deno.remove(join(root, '.coderail', 'config'));
+            expect((await diagnoseConfiguration(context, globalArguments())).errors).toEqual([]);
+            await Deno.writeTextFile(join(root, '.coderail', 'config'), 'unknown = true');
+            expect((await diagnoseConfiguration(context, globalArguments())).errors).toHaveLength(
+                1,
+            );
+        });
+    } finally {
+        await Deno.remove(root, { recursive: true });
+    }
+});
+
+Deno.test('Conf diagnostics reject unsupported sources before opening and preserve regular symlinks', async () => {
+    const { diagnoseConfiguration } = await import('../../src/conf/load-configuration.ts');
+    const root = await Deno.makeTempDir();
+    const open = Deno.open;
+    const stat = Deno.stat;
+    try {
+        const source = join(root, 'source');
+        const project = join(root, 'project');
+        await Deno.mkdir(join(source, '.coderail'), { recursive: true });
+        await Deno.mkdir(join(project, '.coderail'), { recursive: true });
+        const paths = [
+            join(root, 'config'),
+            join(source, '.coderail', 'config'),
+            join(project, '.coderail', 'config'),
+        ];
+        for (const path of paths) {
+            await Deno.writeTextFile(path, 'log_level = "quiet"');
+        }
+        const info = await stat(join(root, 'config'));
+        await withConfigurationEnvironment({ LOG_LEVEL: 'bad' }, async () => {
+            Deno.stat = () => Promise.resolve({ ...info, isFile: false, isFifo: true });
+            Deno.open = () => {
+                throw new Error('must not open unsupported input');
+            };
+            const result = await diagnoseConfiguration(
+                { installRoot: root, validationRoots: [source], repositoryRoots: [project] },
+                globalArguments({ verbose: true }),
+            );
+            expect(result.errors).toHaveLength(4);
+            for (const [index, path] of paths.entries()) {
+                expect(result.errors[index]?.path).toBe(path);
+                expect(String(result.errors[index]?.error)).toContain('expected a regular file');
             }
-            const info = await stat(join(root, 'config'));
-            await withConfigurationEnvironment({ LOG_LEVEL: 'bad' }, async () => {
-                Deno.stat = () => Promise.resolve({ ...info, isFile: false, isFifo: true });
-                Deno.open = () => {
-                    throw new Error('must not open unsupported input');
-                };
-                const result = await diagnoseConfiguration(
-                    { installRoot: root, validationRoots: [source], repositoryRoots: [project] },
-                    globalArguments({ verbose: true }),
-                );
-                expect(result.errors).toHaveLength(4);
-                for (const [index, path] of paths.entries()) {
-                    expect(result.errors[index]?.path).toBe(path);
-                    expect(String(result.errors[index]?.error)).toContain(
-                        'expected a regular file',
-                    );
-                }
-                expect(result.configuration.logLevel).toBe('verbose');
-            });
-            Deno.stat = () => Promise.reject(new Deno.errors.PermissionDenied('stat denied'));
+            expect(result.configuration.logLevel).toBe('verbose');
+        });
+        Deno.stat = () => Promise.reject(new Deno.errors.PermissionDenied('stat denied'));
+        expect(
+            (
+                await diagnoseConfiguration(
+                    { installRoot: root, repositoryRoots: [] },
+                    globalArguments(),
+                )
+            ).errors[0]?.error,
+        ).toEqual(new Deno.errors.PermissionDenied('stat denied'));
+        Deno.stat = stat;
+        Deno.open = () => Promise.reject(new Deno.errors.NotFound());
+        await withConfigurationEnvironment({}, async () => {
             expect(
                 (
                     await diagnoseConfiguration(
                         { installRoot: root, repositoryRoots: [] },
                         globalArguments(),
                     )
-                ).errors[0]?.error,
-            ).toEqual(new Deno.errors.PermissionDenied('stat denied'));
-            Deno.stat = stat;
-            Deno.open = () => Promise.reject(new Deno.errors.NotFound());
-            await withConfigurationEnvironment({}, async () => {
-                expect(
-                    (
-                        await diagnoseConfiguration(
-                            { installRoot: root, repositoryRoots: [] },
-                            globalArguments(),
-                        )
-                    ).errors,
-                ).toEqual([]);
-            });
-            Deno.open = open;
-            for (const path of paths) {
-                await Deno.rename(path, `${path}.real`);
-                await Deno.symlink(`${path}.real`, path);
-            }
-            await withConfigurationEnvironment({}, async () => {
-                const result = await diagnoseConfiguration(
-                    { installRoot: root, validationRoots: [source], repositoryRoots: [project] },
-                    globalArguments(),
-                );
-                expect(result.errors).toEqual([]);
-                expect(result.configuration.logLevel).toBe('quiet');
-            });
-        } finally {
-            Deno.stat = stat;
-            Deno.open = open;
-            await Deno.remove(root, { recursive: true });
+                ).errors,
+            ).toEqual([]);
+        });
+        Deno.open = open;
+        for (const path of paths) {
+            await Deno.rename(path, `${path}.real`);
+            await Deno.symlink(`${path}.real`, path);
         }
-    },
-);
+        await withConfigurationEnvironment({}, async () => {
+            const result = await diagnoseConfiguration(
+                { installRoot: root, validationRoots: [source], repositoryRoots: [project] },
+                globalArguments(),
+            );
+            expect(result.errors).toEqual([]);
+            expect(result.configuration.logLevel).toBe('quiet');
+        });
+    } finally {
+        Deno.stat = stat;
+        Deno.open = open;
+        await Deno.remove(root, { recursive: true });
+    }
+});
 
-Deno.test(
-    'Conf runtime loading retains repeated commands and rules independently of document normalization',
-    async () => {
-        const source =
-            '[verify]\npre = [["same"], ["same"]]\npost = [["last"]]\n[[verify.rules]]\npattern = "*"\ncommands = [["x", "x"], ["x", "x"]]\nrequires = ["input", "input"]';
-        const configuration = await read(source, source);
-        expect(configuration.verify.pre).toEqual([['same'], ['same'], ['same'], ['same']]);
-        expect(configuration.verify.post).toEqual([['last'], ['last']]);
-        expect(configuration.verify.rules).toEqual([
-            {
-                pattern: '*',
-                commands: [
-                    ['x', 'x'],
-                    ['x', 'x'],
-                ],
-                requires: ['input', 'input'],
-            },
-            {
-                pattern: '*',
-                commands: [
-                    ['x', 'x'],
-                    ['x', 'x'],
-                ],
-                requires: ['input', 'input'],
-            },
-        ]);
-    },
-);
+Deno.test('Conf runtime loading retains repeated commands and rules independently of document normalization', async () => {
+    const source =
+        '[verify]\npre = [["same"], ["same"]]\npost = [["last"]]\n[[verify.rules]]\npattern = "*"\ncommands = [["x", "x"], ["x", "x"]]\nrequires = ["input", "input"]';
+    const configuration = await read(source, source);
+    expect(configuration.verify.pre).toEqual([['same'], ['same'], ['same'], ['same']]);
+    expect(configuration.verify.post).toEqual([['last'], ['last']]);
+    expect(configuration.verify.rules).toEqual([
+        {
+            pattern: '*',
+            commands: [
+                ['x', 'x'],
+                ['x', 'x'],
+            ],
+            requires: ['input', 'input'],
+        },
+        {
+            pattern: '*',
+            commands: [
+                ['x', 'x'],
+                ['x', 'x'],
+            ],
+            requires: ['input', 'input'],
+        },
+    ]);
+});
