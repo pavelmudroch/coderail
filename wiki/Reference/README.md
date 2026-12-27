@@ -4,3 +4,4 @@
 
 - [CLI](CLI.md)
 - [Configuration](Configuration.md)
+- [Tool libraries](Tool-libraries.md)

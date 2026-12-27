@@ -33,3 +33,4 @@ This wiki is a starting point for Coderail guides, technical explanations, and r
 
 - [Configuration](Reference/Configuration.md)
 - [CLI](Reference/CLI.md)
+- [Tool libraries](Reference/Tool-libraries.md)
