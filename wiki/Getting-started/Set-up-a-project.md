@@ -1,4 +1,4 @@
-[Wiki home](../Home.md) / [Getting started](README.md) / Set up a project
+[Wiki home](../README.md) / [Getting started](README.md) / Set up a project
 
 # Set up a project
 

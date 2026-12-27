@@ -1,4 +1,4 @@
-[Wiki home](../Home.md) / [Internals](README.md) / Architecture
+[Wiki home](../README.md) / [Internals](README.md) / Architecture
 
 # Architecture
 

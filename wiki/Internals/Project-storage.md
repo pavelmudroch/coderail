@@ -1,4 +1,4 @@
-[Wiki home](../Home.md) / [Internals](README.md) / Project storage
+[Wiki home](../README.md) / [Internals](README.md) / Project storage
 
 # Project storage
 

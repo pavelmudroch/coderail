@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Initial setup of the project with Biome and Deno configurations.
+- Initial configuration for Deno, Biome, VS Code, and Bash and Zsh shells.
+- Agent and skill instruction assets and a placeholder wiki.
+- A shell configuration for the `cr` function.
 
-[Unreleased]: https://github.com/pavelmudroch/mudnest
+[Unreleased]: https://github.com/pavelmudroch/coderail

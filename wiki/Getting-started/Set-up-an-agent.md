@@ -1,4 +1,4 @@
-[Wiki home](../Home.md) / [Getting started](README.md) / Set up an agent
+[Wiki home](../README.md) / [Getting started](README.md) / Set up an agent
 
 # Set up an agent
 

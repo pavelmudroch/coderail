@@ -1,4 +1,4 @@
-[Wiki home](../Home.md) / [Troubleshooting](README.md) / Agent setup
+[Wiki home](../README.md) / [Troubleshooting](README.md) / Agent setup
 
 # Agent setup
 

@@ -1,4 +1,4 @@
-[Wiki home](../Home.md) / Internals
+[Wiki home](../README.md) / Internals
 
 # Internals
 

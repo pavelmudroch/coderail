@@ -1,4 +1,4 @@
-[Wiki home](../Home.md) / [Guides](README.md) / Verify changes
+[Wiki home](../README.md) / [Guides](README.md) / Verify changes
 
 # Verify changes
 

@@ -1,4 +1,4 @@
-[Wiki home](../Home.md) / [Getting started](README.md) / Install
+[Wiki home](../README.md) / [Getting started](README.md) / Install
 
 # Install
 

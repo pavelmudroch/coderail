@@ -1,4 +1,4 @@
-[Wiki home](../Home.md) / [Reference](README.md) / Configuration
+[Wiki home](../README.md) / [Reference](README.md) / Configuration
 
 # Configuration
 

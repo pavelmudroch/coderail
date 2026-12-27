@@ -1,4 +1,4 @@
-[Wiki home](../Home.md) / Troubleshooting
+[Wiki home](../README.md) / Troubleshooting
 
 # Troubleshooting
 

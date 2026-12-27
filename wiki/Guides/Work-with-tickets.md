@@ -1,4 +1,4 @@
-[Wiki home](../Home.md) / [Guides](README.md) / Work with tickets
+[Wiki home](../README.md) / [Guides](README.md) / Work with tickets
 
 # Work with tickets
 

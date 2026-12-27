@@ -1,4 +1,4 @@
-[Wiki home](../Home.md) / [Troubleshooting](README.md) / Command not found
+[Wiki home](../README.md) / [Troubleshooting](README.md) / Command not found
 
 # Command not found
 

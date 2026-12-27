@@ -1,4 +1,4 @@
-[Wiki home](../Home.md) / Getting started
+[Wiki home](../README.md) / Getting started
 
 # Getting started
 

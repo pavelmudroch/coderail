@@ -1,5 +1,5 @@
-[Wiki home](../Home.md) / [Internals](README.md) / Agent instructions
+[Wiki home](../README.md) / [Internals](README.md) / Agent instructions
 
 # Agent instructions
 
-Technical information about agent instructions will be added after the redesign.
+The repository contains agent definitions in `assets/instructions/agents` and skill instructions in `assets/instructions/skills`. These files describe intended workflows; their presence does not itself install them into an agent environment or establish that the commands they mention are implemented.

@@ -1,4 +1,4 @@
-[Wiki home](../Home.md) / [Guides](README.md) / Explore an idea
+[Wiki home](../README.md) / [Guides](README.md) / Explore an idea
 
 # Explore an idea
 
