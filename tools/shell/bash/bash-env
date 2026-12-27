@@ -1,0 +1,2 @@
+CODERAIL_ROOT="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)" || return 1
+source "$CODERAIL_ROOT/tools/shell/common/environment.sh"

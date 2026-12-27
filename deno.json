@@ -1,0 +1,6 @@
+{
+    "nodeModulesDir": "auto",
+    "imports": {
+        "@biomejs/biome": "npm:@biomejs/biome@^2.6.12"
+    }
+}

@@ -1,0 +1,28 @@
+{
+    "editor.formatOnSave": true,
+    "editor.codeActionsOnSave": {
+        "source.organizeImports": "always"
+    },
+    "editor.defaultFormatter": "biomejs.biome",
+    "terminal.integrated.profiles.osx": {
+        "CodeRail": {
+            "path": "/bin/zsh",
+            "env": {
+                "BASH_ENV": "${workspaceFolder}/tools/shell/bash/bash-env",
+                "ZDOTDIR": "${workspaceFolder}/tools/shell/zsh"
+            }
+        }
+    },
+    "terminal.integrated.defaultProfile.osx": "CodeRail",
+    "terminal.integrated.profiles.linux": {
+        "CodeRail": {
+            "path": "/bin/bash",
+            "env": {
+                "BASH_ENV": "${workspaceFolder}/tools/shell/bash/bash-env",
+                "ZDOTDIR": "${workspaceFolder}/tools/shell/zsh"
+            },
+            "args": ["--rcfile", "${workspaceFolder}/tools/shell/bash/.bashrc"]
+        }
+    },
+    "terminal.integrated.defaultProfile.linux": "CodeRail"
+}

@@ -1,0 +1,5 @@
+[Wiki home](../Home.md) / [Reference](README.md) / Configuration
+
+# Configuration
+
+Configuration reference will be added after the redesign.

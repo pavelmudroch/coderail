@@ -1,0 +1,7 @@
+node_modules/
+.*
+!.vscode
+!.gitignore
+!/tools/shell/bash/.bashrc
+!/tools/shell/zsh/.zshenv
+!/tools/shell/zsh/.zshrc
