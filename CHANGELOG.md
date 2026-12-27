@@ -12,5 +12,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial configuration for Deno, Biome, VS Code, and Bash and Zsh shells.
 - Agent and skill instruction assets and a placeholder wiki.
 - A shell configuration for the `cr` function.
+- Shared Deno tool libraries for asynchronous locking, logging, terminal formatting, and unreachable-code errors.
 
 [Unreleased]: https://github.com/pavelmudroch/coderail
