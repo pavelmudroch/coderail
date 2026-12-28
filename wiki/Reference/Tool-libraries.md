@@ -2,7 +2,7 @@
 
 # Tool libraries
 
-The Deno workspace provides two import aliases for shared tool code: `@cr/async` and `@cr/log`.
+The Deno workspace provides import aliases for shared tool code: `@cr/async`, `@cr/fs`, and `@cr/log`.
 
 ## How do I report unreachable code?
 
@@ -30,6 +30,25 @@ async function update(): Promise<void> {
     // Work that must not overlap with another holder.
 }
 ```
+
+## How do I work with files and temporary resources?
+
+Import filesystem helpers from `@cr/fs`. Paths are resolved relative to the current working directory where applicable. Deno filesystem permissions are required for the operations used.
+
+| Function | Behavior |
+| --- | --- |
+| `writeFileAtomic(path, data)` | Writes a string or bytes to a temporary file beside the target, then renames it into place. |
+| `createTempFile()`, `createTempDir()` | Create unique resources under `.coderail/temp.{PID}` in the current working directory. |
+| `cleanup()` | Removes registered temporary directories, lock files, and replacement backups; reports removal failures in an `AggregateError`. |
+| `lock(path)` | Exclusively creates a lock file and returns an async disposable that removes it. It rejects if the file exists. |
+| `removeIfExists(path)` | Recursively removes a file or directory, ignoring a missing path. |
+| `ensureDir(path, options?)` | Creates a directory and missing parents, with an optional `mode`. |
+| `isFile(path)`, `isDir(path)` | Follow symbolic links and return false for a missing path. |
+| `isWithin(path, root)` | Checks lexical containment, including the root itself; it does not resolve symbolic links. |
+| `replaceFile(source, target)` | Renames a file into place, replacing the target and consuming the source on success. |
+| `replaceDir(source, target)` | Moves a directory into place and consumes the source on success. |
+
+Call `cleanup()` when finished with temporary resources. It also removes lock files that have not been disposed. A directory replacement requires source and target on the same filesystem and cannot use nested paths. Replacing an existing directory is not atomic: the old directory is backed up until cleanup, and a failed replacement attempts to restore it. File replacement also requires source and target on the same filesystem.
 
 ## How do I print messages?
 

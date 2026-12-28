@@ -13,5 +13,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Agent and skill instruction assets and a placeholder wiki.
 - A shell configuration for the `cr` function.
 - Shared Deno tool libraries for asynchronous locking, logging, terminal formatting, and unreachable-code errors.
+- A shared filesystem library for temporary resources, lock files, path checks, and file and directory replacement.
 
 [Unreleased]: https://github.com/pavelmudroch/coderail
