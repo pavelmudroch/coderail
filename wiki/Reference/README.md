@@ -2,6 +2,8 @@
 
 # Reference
 
-- [CLI](CLI.md)
-- [Configuration](Configuration.md)
-- [Tool libraries](Tool-libraries.md)
+- [CLI](cli.md)
+- [Configuration](configuration.md)
+  - [CINI conformance suite](configuration/conformance.md)
+  - [CINI parser for TypeScript](configuration/typescript.md)
+- [Tool libraries](tool-libraries.md)

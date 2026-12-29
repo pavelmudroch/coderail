@@ -2,7 +2,7 @@
 
 # Internals
 
-- [Agent instructions](Agent-instructions.md)
-- [Architecture](Architecture.md)
-- [Environment and command discovery](Environment-and-command-discovery.md)
-- [Project storage](Project-storage.md)
+- [Agent instructions](agent-instructions.md)
+- [Architecture](architecture.md)
+- [Environment and command discovery](environment-and-command-discovery.md)
+- [Project storage](project-storage.md)

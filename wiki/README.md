@@ -4,33 +4,33 @@ Wiki home
 
 This wiki is a starting point for Coderail guides, technical explanations, and reference material. Pages are placeholders while Coderail is redesigned.
 
-## [Getting started](Getting-started/README.md)
+## [Getting started](getting-started/README.md)
 
-- [Install](Getting-started/Install.md)
-- [Set up a project](Getting-started/Set-up-a-project.md)
-- [Set up an agent](Getting-started/Set-up-an-agent.md)
+- [Install](getting-started/install.md)
+- [Set up a project](getting-started/set-up-a-project.md)
+- [Set up an agent](getting-started/set-up-an-agent.md)
 
-## [Guides](Guides/README.md)
+## [Guides](guides/README.md)
 
-- [Explore an idea](Guides/Explore-an-idea.md)
-- [Work with tickets](Guides/Work-with-tickets.md)
-- [Implement and orchestrate work](Guides/Implement-and-orchestrate-work.md)
-- [Verify changes](Guides/Verify-changes.md)
+- [Explore an idea](guides/explore-an-idea.md)
+- [Work with tickets](guides/work-with-tickets.md)
+- [Implement and orchestrate work](guides/implement-and-orchestrate-work.md)
+- [Verify changes](guides/verify-changes.md)
 
-## [Troubleshooting](Troubleshooting/README.md)
+## [Troubleshooting](troubleshooting/README.md)
 
-- [Command not found](Troubleshooting/Command-not-found.md)
-- [Agent setup](Troubleshooting/Agent-setup.md)
+- [Command not found](troubleshooting/command-not-found.md)
+- [Agent setup](troubleshooting/agent-setup.md)
 
-## [Internals](Internals/README.md)
+## [Internals](internals/README.md)
 
-- [Architecture](Internals/Architecture.md)
-- [Environment and command discovery](Internals/Environment-and-command-discovery.md)
-- [Agent instructions](Internals/Agent-instructions.md)
-- [Project storage](Internals/Project-storage.md)
+- [Architecture](internals/architecture.md)
+- [Environment and command discovery](internals/environment-and-command-discovery.md)
+- [Agent instructions](internals/agent-instructions.md)
+- [Project storage](internals/project-storage.md)
 
-## [Reference](Reference/README.md)
+## [Reference](reference/README.md)
 
-- [Configuration](Reference/Configuration.md)
-- [CLI](Reference/CLI.md)
-- [Tool libraries](Reference/Tool-libraries.md)
+- [Configuration](reference/configuration.md)
+- [CLI](reference/cli.md)
+- [Tool libraries](reference/tool-libraries.md)

@@ -2,5 +2,5 @@
 
 # Troubleshooting
 
-- [Agent setup](Agent-setup.md)
-- [Command not found](Command-not-found.md)
+- [Agent setup](agent-setup.md)
+- [Command not found](command-not-found.md)

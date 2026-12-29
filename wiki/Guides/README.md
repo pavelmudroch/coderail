@@ -2,7 +2,7 @@
 
 # Guides
 
-- [Explore an idea](Explore-an-idea.md)
-- [Implement and orchestrate work](Implement-and-orchestrate-work.md)
-- [Verify changes](Verify-changes.md)
-- [Work with tickets](Work-with-tickets.md)
+- [Explore an idea](explore-an-idea.md)
+- [Implement and orchestrate work](implement-and-orchestrate-work.md)
+- [Verify changes](verify-changes.md)
+- [Work with tickets](work-with-tickets.md)

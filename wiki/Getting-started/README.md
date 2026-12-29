@@ -2,6 +2,6 @@
 
 # Getting started
 
-- [Install](Install.md)
-- [Set up a project](Set-up-a-project.md)
-- [Set up an agent](Set-up-an-agent.md)
+- [Install](install.md)
+- [Set up a project](set-up-a-project.md)
+- [Set up an agent](set-up-an-agent.md)
