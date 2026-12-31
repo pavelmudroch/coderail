@@ -5,4 +5,4 @@ case ":$PATH:" in
     *) export PATH="$CODERAIL_ROOT/tools/bin:$PATH" ;;
 esac
 
-source "$CODERAIL_ROOT/tools/shell/common/functions.sh"
+. "$CODERAIL_ROOT/tools/shell/common/functions.sh"
