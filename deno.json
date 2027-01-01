@@ -6,5 +6,10 @@
         "@cr/log": "./tools/libs/log/mod.ts",
         "@cr/async": "./tools/libs/async/mod.ts",
         "@cr/fs": "./tools/libs/fs/mod.ts"
+    },
+    "compilerOptions": {
+        "exactOptionalPropertyTypes": true,
+        "noUncheckedIndexedAccess": true,
+        "noImplicitOverride": true
     }
 }
