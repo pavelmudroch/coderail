@@ -5,7 +5,8 @@
         "@biomejs/biome": "npm:@biomejs/biome@^2.6.12",
         "@cr/log": "./tools/libs/log/mod.ts",
         "@cr/async": "./tools/libs/async/mod.ts",
-        "@cr/fs": "./tools/libs/fs/mod.ts"
+        "@cr/fs": "./tools/libs/fs/mod.ts",
+        "@cr/types": "./tools/libs/types/mod.ts"
     },
     "compilerOptions": {
         "exactOptionalPropertyTypes": true,
