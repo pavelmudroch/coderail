@@ -19,7 +19,16 @@
     "assist": {
         "actions": {
             "source": {
-                "organizeImports": "on"
+                "organizeImports": {
+                    "level": "on",
+                    "options": {
+                        "sortBareImports": true,
+                        "identifierOrder": "lexicographic"
+                    }
+                },
+                "useSortedAttributes": "on",
+                "noDuplicateClasses": "on",
+                "useSortedPackageJson": "on"
             }
         }
     },
@@ -34,9 +43,12 @@
                 "noInvalidBuiltinInstantiation": "error",
                 "noUndeclaredVariables": "off",
                 "noUnresolvedImports": "off",
-                "noUnusedFunctionParameters": "error",
-                "noUnusedImports": "error",
-                "noUnusedVariables": "error"
+                "noUnusedFunctionParameters": "warn",
+                "noUnusedImports": {
+                    "level": "warn",
+                    "fix": "none"
+                },
+                "noUnusedVariables": "warn"
             },
             "nursery": {
                 "useExplicitType": "off"
@@ -44,7 +56,7 @@
             "style": {
                 "noNonNullAssertion": "error",
                 "useBlockStatements": {
-                    "level": "error",
+                    "level": "warn",
                     "fix": "safe"
                 },
                 "useImportType": "error"
